@@ -1,5 +1,72 @@
 # Changes
 
+## 2026-12-18 19:14:22 EET
+
+Branch: `rl-env`  
+Commit: `0251442` — `Add Phase 6 normalized observation vector and tests`
+
+### Summary
+
+Implemented Phase 6: the bridge `obs` field is now a fixed-length, normalized observation vector instead of the old raw `[x, y, health]`. The spec is documented in `RL_OBS_SPEC.md` with exact indices and normalization; Python consumers read the observation length from the first `RESET` response so the vector size can change without duplicating it in the env. Phase 7 has not been started.
+
+### Files changed
+
+- `RL_OBS_SPEC.md` (new)
+  - Documents version, fixed length `133`, all indices, normalization scales, clipping, padding/sentinels, filtering/sorting, terrain grid geometry, and the requirement that Python reads `len(reset_msg["obs"])` to construct its observation space.
+- `RogueCastle/src/RL/RLObservation.cs` (new)
+  - Fills the fixed vector in order:
+    - Player (12): room-relative normalized x/y, vx/vy (scale `1000`), hp/mp fractions, on-ground, facing (`-1/+1`), attack/spell/dash/block ready flags.
+    - Nearest 5 enemies (20): relative dx/dy (scale `1320`), hp fraction, `Type / EnemyType.Total`; live enemies from `EnemyList` + `TempEnemyList`, sorted by squared distance, zero-padded.
+    - Nearest 5 hostile projectiles (20): relative dx/dy (`1320`), vx/vy (`1200`), filtered to live/visible projectiles with damaging collision tags, sorted by distance, zero-padded; velocity uses acceleration, falling back to heading × speed.
+    - Terrain grid (77): 11×7 tiles of 60×60 px anchored on the player's floor-divided tile; row-major top-to-bottom/left-to-right; `1` if a collidable `TerrainObj.Bounds` intersects the cell, else `0`.
+    - Doors (4): normalized distances for `[left, right, top, bottom]`, `-1` sentinel if no door on that side; special `DoorPosition="None"` doors are assigned by room geometry.
+  - Uses static scratch slots cleared after each fill to avoid allocations and stale references.
+- `RogueCastle/src/Game Objects/Player/PlayerObj.cs`
+  - Added read-only `IsAttackReady`, `IsSpellReady`, `IsDashReady`, `IsBlockReady` flags matching the gameplay input conditions.
+  - Made `ResetForRLRun()` also clear `m_isTouchingGround`, `m_blinkTimer`, and `m_closestGround` so repeated same-seed resets start from an identical player state (fixed a determinism difference caught by the observation tests).
+- `RogueCastle/src/RL/RLBridge.cs`
+  - Replaced raw `obs` values with `RLObservation.Fill(...)` output (133 invariant-culture floats). Kept `reward`, `done`, `truncated`, and `info` diagnostics unchanged.
+- `rl/obs_test.py` (new, executable)
+  - Reads observation length from first `RESET`, validates finite values in `[-1, 1]` and binary terrain grid on every response, prints player/enemy/projectile/terrain/doors slices, and drives actions to verify length consistency.
+- `rl/input_test.py`, `rl/reset_test.py`, `rl/death_test.py`
+  - Updated to the new normalized observation layout (`hp_fraction` at index `4`, normalized x/y for movement/jump checks) and to verify consistent observation length.
+
+### Verification performed
+
+Build:
+
+```bash
+dotnet build -c Debug /mnt/developmentSSD/projects/RogueLegacy1/RogueLegacy.sln
+```
+
+Result: build succeeded with 0 errors and 1 pre-existing warning (`RogueCastle/LocaleBuilder.cs(24,31): warning CS0414`).
+
+Observation test:
+
+```bash
+RL_AI=1 RL_PORT=5606 RL_NO_RENDER=1 RL_FRAME_SKIP=4 \
+  mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle &
+python3 rl/obs_test.py --port 5606 --drive-steps 80
+```
+
+Result: `obs_len=133` read from first `RESET`; player slice `[-0.9937, 0.7222, 0.5, 0, 1, 1, 0, 1, 1, 1, 0, 0]`; nearest enemy `[0.327, 0.0303, 1, 0.8824]` (training dummy, type 30/34); projectile slot zeros; doors `[-1, 1, -1, -1]`; terrain grid 10/77 solid cells; drove 80 mixed actions with all responses validated; clean exit status 0.
+
+Determinism / regression checks:
+
+- 8 consecutive `RESET 12345` + identical 30-action sequences produced byte-identical observation sequences every time.
+- `rl/reset_test.py --resets 20 --steps 20`: `obs_len=133`, determinism OK (31 samples identical), 400 random steps, avg reset `0.1757s`, max `0.2064s`, clean exit status 0.
+- `rl/death_test.py`: still died deterministically at step 648 (`hp_fraction=0`, `done=true`), `done` persisted, `RESET` revived to `hp_fraction=1`, clean exit status 0.
+- `rl/input_test.py`: right/jump/attack still pass using normalized x/y (jump threshold adjusted), clean exit status 0.
+- No-render smoke performance: `200 steps in 0.307s = 651.47 steps/s (frame_skip=4, 2605.87 updates/s)` (~4% observation overhead versus Phase 4's ~678 steps/s, still well above 60 fps).
+- Normal mode without `RL_AI`: timeout exit `124`, no bridge/AI output.
+
+### Notes
+
+- This replaces the Phase 2 raw `obs` layout; any scripts reading raw `obs[0..2]` must use the new spec indices (`obs[0]=player_x`, `obs[1]=player_y`, `obs[4]=hp_fraction`).
+- For a fresh Knight, `dash_ready` and `block_ready` are `0` because the Knight has no dash charges and `CanBlock` requires Knight2; this reflects current gameplay capability.
+- Terrain solid checks use `TerrainObj.Bounds`, which is conservative for rotated terrain.
+- Pushable/breakable objects not in `TerrainObjList` are not included in the solid grid; door slots are reported separately.
+
 ## 2026-12-18 19:02:25 EET
 
 Branch: `rl-env`  
