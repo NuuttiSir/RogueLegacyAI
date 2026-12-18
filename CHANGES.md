@@ -1,5 +1,30 @@
 # Changes
 
+## 2026-12-18 21:16:24 EET
+
+Branch: `rl-env`  
+Commit: `b50fc52` — `Add real-time watch of trained model after training`
+
+### Summary
+
+Added two easy ways to watch a trained agent play in real time:
+- `rl/watch_latest.py`: opens the newest `.zip` model in `rl/checkpoints` and plays rendered episodes at real-time speed (`RL_NO_RENDER=0`, 60 updates/s).
+- `rl/train.py --watch-after`: after saving the final model, closes the training envs and launches rendered real-time evaluation of that final model automatically (`--watch-after-episodes N`, default 1).
+
+### Files changed
+
+- `rl/watch_latest.py` (new, executable)
+  - Thin wrapper over `rl/evaluate.py` with `--model latest`; supports `--checkpoint-dir`, `--episodes`, `--seed`, `--max-steps`, `--frame-skip`, `--guide-right-rooms`, `--reward-mode`, `--device`, `--stochastic`, `--game-log`.
+- `rl/train.py`
+  - Added `--watch-after` and `--watch-after-episodes`; after saving `<run-name>_final.zip` on a successful run, launches `evaluate.main(...)` with real-time rendering on the saved final model.
+- `howtorun.md`
+  - Documented `--watch-after` and `rl/watch_latest.py`.
+
+### Verification performed
+
+- `rl/watch_latest.py --episodes 1 --max-steps 10`: loaded the newest checkpoint, rendered in real time (`10 steps` in `0.67s` = 4×60Hz), clean close.
+- `rl/train.py` smoke with `--watch-after --watch-after-episodes 1` (small 8-step run to `/tmp/rl_watch_after_test`): trained, saved final model, then automatically launched and completed 1 rendered real-time episode, exit `0`.
+
 ## 2026-12-18 21:03:10 EET
 
 Branch: `rl-env`  
