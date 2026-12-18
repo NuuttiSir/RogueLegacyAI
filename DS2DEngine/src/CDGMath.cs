@@ -10,6 +10,12 @@ namespace DS2DEngine
     {
         private static Random m_randomSeed = new Random();
 
+        // RL: allow fixed-seed procedural generation without changing normal unseeded startup.
+        public static void SetSeed(int seed)
+        {
+            m_randomSeed = new Random(seed);
+        }
+
         public static float AngleBetweenPts(Vector2 pt1, Vector2 pt2)
         {
             float x1 = pt2.X - pt1.X;

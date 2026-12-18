@@ -72,7 +72,18 @@ namespace RogueCastle
                     LevelEV.ENABLE_BLITWORKS_SPLASH = false;
                 }
 
-                if (args.Length == 1 && LevelEV.CREATE_RETAIL_VERSION == false)
+                // RL: CLI seed and direct-castle options apply after the retail flag overrides.
+                if (!RLStartup.TryParse(args))
+                {
+                    Steamworks.Shutdown();
+#if NET
+                    return 1;
+#else
+                    return;
+#endif
+                }
+
+                if (args.Length == 1 && LevelEV.CREATE_RETAIL_VERSION == false && RLStartup.HasOptions == false)
                 {
                     using (Game game = new Game(args[0]))
                     {

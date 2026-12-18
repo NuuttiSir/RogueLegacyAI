@@ -779,7 +779,12 @@ namespace RogueCastle
                 // Title screen
                 //ScreenManager.DisplayScreen(ScreenType.Title, true, null);
 #else
-                if (LevelEV.LOAD_SPLASH_SCREEN == true)
+                // RL: --start-castle skips splash/title and starts a fresh castle run.
+                if (RLStartup.StartCastle)
+                {
+                    RLStartup.StartCastleRun();
+                }
+                else if (LevelEV.LOAD_SPLASH_SCREEN == true)
                 {
                     if (LevelEV.RUN_DEMO_VERSION == true)
                         ScreenManager.DisplayScreen(ScreenType.DemoStart, true, null);

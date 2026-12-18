@@ -249,14 +249,20 @@ namespace RogueCastle
                                 }
                             }
                             else // Castle is not locked. Load a new map.
+                            {
+                                RLStartup.ApplyLevelSeed(); // RL: seed map generation.
                                 m_levelToLoad = LevelBuilder2.CreateLevel(level.RoomList[0], levelStruct);
+                                RLStartup.LogLevelLayout(m_levelToLoad as ProceduralLevelScreen); // RL: verify deterministic layout.
+                            }
                         }
                         else // Player is loading from the title screen.
                         {
                             if (Game.PlayerStats.LoadStartingRoom == true) // New game. Player has started in the starting room.
                             {
                                 Console.WriteLine("This should only be used for debug purposes");
+                                RLStartup.ApplyLevelSeed(); // RL: seed map generation.
                                 m_levelToLoad = LevelBuilder2.CreateLevel(null, levelStruct);
+                                RLStartup.LogLevelLayout(m_levelToLoad as ProceduralLevelScreen); // RL: verify deterministic layout.
                                 (ScreenManager.Game as Game).SaveManager.SaveFiles(SaveType.Map, SaveType.MapData);
                             }
                             else // Player has saved data. Load the saved map and saved map data.
