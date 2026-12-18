@@ -6,3 +6,10 @@ obj_core/
 *.userprefs
 *.suo
 *.vs
+# RL: never commit game assets or third-party runtime libraries.
+Content/
+fnalibs/
+*.dll
+*.dylib
+*.so
+*.so.*
