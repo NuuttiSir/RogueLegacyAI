@@ -128,6 +128,10 @@ def parse_args(argv=None):
     parser.add_argument("--n-epochs", type=int, default=5)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    parser.add_argument("--watch-after", action="store_true",
+                        help="after training, watch the final model play in real time")
+    parser.add_argument("--watch-after-episodes", type=int, default=1,
+                        help="number of rendered real-time episodes to watch after training")
     parser.add_argument("--game-log-dir", default=None,
                         help="optional directory for per-env game stdout/stderr logs")
     parser.add_argument("--watch", dest="watch", action="store_true",
@@ -150,6 +154,8 @@ def main(argv=None) -> int:
         raise SystemExit("--total-timesteps must be >= 0")
     if args.guide_right_rooms < 0:
         raise SystemExit("--guide-right-rooms must be >= 0")
+    if args.watch_after and args.watch_after_episodes < 1:
+        raise SystemExit("--watch-after-episodes must be >= 1")
     if args.checkpoint_freq <= 0:
         raise SystemExit("--checkpoint-freq must be > 0")
     if args.watch and not (0 <= args.watch_rank < args.n_envs):
@@ -241,17 +247,45 @@ def main(argv=None) -> int:
                 print(f"[train] warning: error while closing envs: {exc}", file=sys.stderr)
 
     # Save the latest trained model even if interrupted or a game worker failed.
+    saved_final_zip = None
     if model is not None:
         try:
             final_path = checkpoint_dir / f"{args.run_name}_final"
             model.save(str(final_path))
-            print(f"[train] final model saved: {final_path}.zip")
+            saved_final_zip = Path(str(final_path) + ".zip").resolve()
+            print(f"[train] final model saved: {saved_final_zip}")
         except Exception as exc:
             print(f"[train] failed to save final model: {exc}", file=sys.stderr)
             return 1
 
     elapsed = time.perf_counter() - started
     print(f"[train] done in {elapsed:.2f}s")
+
+    if args.watch_after and exit_code == 0 and saved_final_zip is not None:
+        import evaluate
+
+        print(
+            f"[train] watching final model in real time "
+            f"({args.watch_after_episodes} episode(s)): {saved_final_zip}"
+        )
+        watch_args = [
+            "--model", str(saved_final_zip),
+            "--episodes", str(args.watch_after_episodes),
+            "--seed", str(args.seed),
+            "--same-seed",
+            "--frame-skip", str(args.frame_skip),
+            "--guide-right-rooms", str(args.guide_right_rooms),
+            "--reward-mode", args.reward_mode,
+            "--device", args.device,
+        ]
+        try:
+            watch_code = evaluate.main(watch_args)
+        except KeyboardInterrupt:
+            print("[train] watch stopped by user")
+            watch_code = 0
+        if watch_code != 0:
+            exit_code = watch_code
+
     return exit_code
 
 

@@ -34,6 +34,15 @@ cd /mnt/developmentSSD/projects/RogueLegacy1
 rl/.venv/bin/python rl/train.py --total-timesteps 100000 --checkpoint-freq 10000
 ```
 
+Watch the newly trained model play automatically in real time after training finishes:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --watch-after
+```
+
+(Use `--watch-after-episodes 3` for more episodes; this runs at real-time speed, so it blocks until the watch finishes or you Ctrl+C it.)
+
 Resume from the latest checkpoint:
 
 ```bash
@@ -156,6 +165,21 @@ Useful scalars:
 - `time/fps`
 
 ## Watch / evaluate a trained model
+
+Watch the newest saved model in `rl/checkpoints` play in real time:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/watch_latest.py
+```
+
+Useful options:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/watch_latest.py --episodes 2 --seed 0
+rl/.venv/bin/python rl/watch_latest.py --max-steps 500
+```
 
 Rendered evaluation of the latest checkpoint (real-time speed):
 
