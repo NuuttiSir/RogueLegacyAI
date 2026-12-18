@@ -1,0 +1,265 @@
+# How to run Rogue Legacy RL training
+
+All commands below assume this repository is at:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+```
+
+## Quick start: full training command
+
+Make sure the C# game is built and the Python virtualenv exists (they are already set up in this workspace):
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+dotnet build -c Debug RogueLegacy.sln
+rl/.venv/bin/python rl/train.py
+```
+
+With the current defaults this launches 4 parallel game instances, shows **one rendered game window** (the rest run in the background/no-render), uses fixed seed `0` for every env and episode, auto-walks straight right through the first two intro rooms, trains for `20,000` timesteps, saves checkpoints every `10,000` steps, and writes TensorBoard logs.
+
+Default outputs:
+- TensorBoard events: `rl/runs/<run-name>_<number>/`
+- Checkpoints: `rl/checkpoints/<run-name>_<timesteps>_steps.zip`
+- Final model: `rl/checkpoints/<run-name>_final.zip`
+
+(These output folders are gitignored.)
+
+## Common training variations
+
+Longer training:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --total-timesteps 100000 --checkpoint-freq 10000
+```
+
+Resume from the latest checkpoint:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --resume latest --total-timesteps 20000
+```
+
+Resume from a specific checkpoint:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py \
+  --resume rl/checkpoints/phase9_clean_final.zip \
+  --total-timesteps 20000
+```
+
+Fastest training, no visible game window:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --no-watch
+```
+
+Visible game at true real-time speed (much slower training):
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --watch-realtime
+```
+
+Change which env is rendered:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --watch-rank 1
+```
+
+Train without room-entry reward (`combat` mode):
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --reward-mode combat
+```
+
+Use different random level seeds per env/episode (default is fixed same seed everywhere):
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --vary-seeds
+```
+
+Start from the hub instead of auto-walking right through the two intro rooms:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --guide-right-rooms 0
+```
+
+Run more/fewer parallel game instances:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --n-envs 4
+```
+
+See every training option:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --help
+```
+
+## Important training defaults
+
+- `--n-envs 4`
+- `--total-timesteps 20000` (kept short for fast iteration)
+- `--checkpoint-freq 10000`
+- `--seed 0` with fixed seed mode (every env and every episode uses seed 0)
+- `--guide-right-rooms 2` (auto-walk straight right through the two intro rooms)
+- `--frame-skip 4` (each agent step = 4 fixed 1/60 s updates)
+- `--n-steps 512`, `--batch-size 256`, `--n-epochs 5`, `--learning-rate 3e-4`
+- `--reward-mode full`
+- `--watch` enabled by default, rendering env rank 0
+
+## View reward curves in TensorBoard
+
+In another terminal:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/tensorboard --logdir rl/runs
+```
+
+Then open the URL TensorBoard prints (usually `http://localhost:6006/`).
+
+Useful scalars:
+- `rollout/ep_rew_mean` (episode return curve)
+- `rollout/ep_len_mean` (episode length curve)
+- `train/entropy_loss`, `train/value_loss`, `train/explained_variance`
+- `time/fps`
+
+## Watch / evaluate a trained model
+
+Rendered evaluation of the latest checkpoint (real-time speed):
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/evaluate.py --model latest --episodes 3 --same-seed
+```
+
+Specific model:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/evaluate.py \
+  --model rl/checkpoints/phase9_clean_final.zip \
+  --episodes 3 \
+  --same-seed
+```
+
+`evaluate.py` passes `RL_NO_RENDER=0` and real-time pacing so you can watch the game.
+
+## Record episodes for exploit analysis
+
+Record a model's episodes to JSONL:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/record_episodes.py \
+  --model rl/checkpoints/phase9_clean_final.zip \
+  --episodes 3 \
+  --seed 0 \
+  --same-seed \
+  --out rl/runs/recorded_episodes.jsonl
+```
+
+Record random-policy episodes (no `--model`) with the same environment defaults:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/record_episodes.py \
+  --episodes 3 \
+  --seed 0 \
+  --same-seed \
+  --out rl/runs/random_recorded.jsonl
+```
+
+## Random-agent benchmark
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/random_agent.py --episodes 10 --seed 0
+```
+
+## Reset all training outputs and start over
+
+Deletes all models, TensorBoard runs, and recorded episodes (safe; all gitignored):
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rm -rf rl/runs rl/checkpoints rl/__pycache__
+```
+
+Then run the quick training command again:
+
+```bash
+rl/.venv/bin/python rl/train.py
+```
+
+## Rebuild / recreate the Python environment
+
+Build the game:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+dotnet build -c Debug RogueLegacy.sln
+```
+
+Recreate the Python 3.13 environment and install dependencies:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rm -rf rl/.venv
+uv venv --python 3.13 rl/.venv
+uv pip install --python rl/.venv/bin/python -r rl/requirements.txt
+```
+
+Check the environment against Gymnasium/SB3:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python - <<'PY'
+import sys
+sys.path.insert(0, "rl")
+from rogue_env import RogueLegacyEnv
+from stable_baselines3.common.env_checker import check_env
+env = RogueLegacyEnv(seed=0, fixed_seed=True, guide_right_rooms=2)
+try:
+    check_env(env, warn=True)
+    print("check_env OK:", env.observation_space, env.action_space)
+finally:
+    env.close()
+PY
+```
+
+## Manual-play reward ledger (bonus)
+
+To watch your own manual rewards live:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+RL_REWARD_LOG=/tmp/rewards.log \
+  mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe
+```
+
+In another terminal:
+
+```bash
+tail -f /tmp/rewards.log
+```
+
+## Cleanup check
+
+If anything ever looks stuck, make sure no game processes are left behind:
+
+```bash
+pgrep -af RogueLegacy.exe
+pkill -f RogueLegacy.exe
+```
