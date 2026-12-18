@@ -1,5 +1,105 @@
 # Changes
 
+## 2026-12-18 20:16:46 EET
+
+Branch: `rl-env`  
+Commit: `357dddf` — `Add Phase 8 Python Gymnasium package and training scripts`
+
+### Summary
+
+Implemented Phase 8: added the Python Gymnasium environment wrapping the TCP bridge and the training/evaluation tooling. `rl/.venv` was created with Python 3.13.18 and includes `gymnasium`, `numpy`, `stable-baselines3`, `torch`, and `tensorboard` from `rl/requirements.txt` (venv and training outputs are gitignored). Added optional wall-clock pacing (`RL_REAL_TIME=1`) in the C# bridge so rendered evaluation plays at real-time 60 updates/s. Phase 9 has not been started.
+
+### Files changed
+
+- `rl/requirements.txt` (new)
+  - Pins: `gymnasium==1.4.0`, `numpy==2.5.5`, `stable-baselines3==2.9.2`, `torch==2.16.0`, `tensorboard==2.22.0`.
+- `rl/rogue_env.py` (new, executable)
+  - `RogueLegacyEnv(gymnasium.Env)` launches one game subprocess per env, selects a free TCP port, passes `RL_AI=1`, `RL_PORT`, `RL_FRAME_SKIP`, `RL_NO_RENDER`, and `RL_REAL_TIME`, retries the socket connection, and supports optional `xvfb-run -a` wrapping on headless machines.
+  - Reads observation length from the first `RESET` response and creates `Box(-1, 1, shape=(obs_len,), float32)`; action space is `Discrete(12)`.
+  - `reset(seed)`, `step(action)`, `render()`, `close()` implement the Gymnasium API; `render_mode="human"` enables rendering (`RL_NO_RENDER=0`) and real-time pacing.
+  - On exceptions/reset/step failures and in `close()`, sends `CLOSE`, waits briefly, then signals the process group with SIGTERM/SIGKILL as needed; `__del__` is a best-effort cleanup.
+  - `seed=None` episodes sample deterministic level seeds from Gymnasium RNG seeded by constructor seed; explicit `reset(seed=...)` uses that level seed.
+- `rl/random_agent.py` (new, executable)
+  - Runs random actions for N episodes and prints per-episode return, steps, termination flags, speed, and summary mean return / steps per second.
+- `rl/train.py` (new, executable)
+  - PPO (`MlpPolicy`) over `SubprocVecEnv` with N parallel game instances (default 4), `VecMonitor`, TensorBoard logging (`rl/runs`), and custom `TimestepCheckpointCallback` saving every `--checkpoint-freq` total environment steps (default 100k, named `<run-name>_<timesteps>_steps.zip`).
+  - Supports `--resume <zip>` and `--resume latest`; saves `<run-name>_final.zip` on normal finish or Ctrl+C; closes VecEnv in `finally`.
+- `rl/evaluate.py` (new, executable)
+  - Loads a PPO checkpoint (path or `latest`), runs rendered episodes with real-time rendering ON (`render_mode="human"`), reports per-episode return/steps/termination and mean return.
+- `RogueCastle/src/RL/RLBridge.cs`
+  - Reads `RL_REAL_TIME`; when enabled, pauses each fixed update to a 60 Hz wall-clock schedule using `Stopwatch`/sleep+spin; reset resynchronizes the pacing clock. Default path and log format unchanged when disabled.
+- `.gitignore`
+  - Ignores `.venv/`, `rl/.venv/`, `rl/runs/`, `rl/checkpoints/`, `rewards.log`, `__pycache__/`, and `*.py[cod]`.
+
+### Verification performed
+
+Build:
+
+```bash
+dotnet build -c Debug /mnt/developmentSSD/projects/RogueLegacy1/RogueLegacy.sln
+```
+
+Result: build succeeded with 0 errors and 1 pre-existing warning (`LocaleBuilder.SPACE_SEPARATOR CS0414`).
+
+Environment check (`stable-baselines3.common.env_checker.check_env`):
+
+```bash
+rl/.venv/bin/python - <<'PY'
+import sys
+sys.path.insert(0, "rl")
+from rogue_env import RogueLegacyEnv
+from stable_baselines3.common.env_checker import check_env
+env = RogueLegacyEnv(seed=0, log_path="/tmp/rl_p8_envcheck_game.log")
+print(env.observation_space, env.action_space)
+check_env(env, warn=True)
+obs, info = env.reset(seed=123)
+obs, reward, terminated, truncated, info = env.step(0)
+env.close()
+PY
+```
+
+Result: `Box(-1.0, 1.0, (133,), float32)` and `Discrete(12)`; `check_env OK`; reset/step observations shape `(133,)`; clean close.
+
+Random agent (10 episodes):
+
+```bash
+rl/.venv/bin/python rl/random_agent.py --episodes 10 --seed 0 --max-steps 5000 --log-dir /tmp/rl_p8_random_logs
+```
+
+Result: all 10 episodes ran and closed cleanly; summary `episodes=10 total_steps=10747 mean_return=-0.975 steps/s=1116.5` (random play hits stuck/max-step truncation, as expected).
+
+Training smoke tests:
+
+```bash
+rl/.venv/bin/python rl/train.py --n-envs 2 --total-timesteps 128 --checkpoint-freq 64 \
+  --n-steps 32 --batch-size 32 --n-epochs 2 --log-dir /tmp/rl_p8_train/runs \
+  --checkpoint-dir /tmp/rl_p8_train/ckpt --run-name smoke --game-log-dir /tmp/rl_p8_train/game
+```
+
+Result: checkpoints saved at 64 and 128 steps (`smoke_64_steps.zip`, `smoke_128_steps.zip`), TensorBoard event file written in `/tmp/rl_p8_train/runs/smoke_1`, final model saved; no leftover game processes.
+
+```bash
+rl/.venv/bin/python rl/train.py --n-envs 2 --total-timesteps 64 --checkpoint-freq 64 \
+  --n-steps 32 --batch-size 32 --n-epochs 2 --log-dir /tmp/rl_p8_train/runs \
+  --checkpoint-dir /tmp/rl_p8_train/ckpt --run-name resume_test \
+  --resume /tmp/rl_p8_train/ckpt/smoke_64_steps.zip
+```
+
+Result: resumed at timestep 64, saved `resume_test_128_steps.zip`, clean exit.
+
+N=4 parallel smoke (`--n-envs 4 --total-timesteps 64 --n-steps 8 --batch-size 16`): completed `total_timesteps=64`, checkpoint saved, final model saved, no leftover `RogueLegacy.exe` processes.
+
+Evaluation smoke:
+
+```bash
+rl/.venv/bin/python rl/evaluate.py --model /tmp/rl_p8_train/ckpt/smoke_final.zip \
+  --episodes 1 --max-steps 20 --game-log /tmp/rl_p8_eval_game.log
+```
+
+Result: `episode 1/1: return=-0.020 steps=20 reason=step-cap elapsed=1.35s` (20 steps × 4 updates / 60 Hz = 1.33 s, real-time pacing); game log showed `[RL] AI mode: frame_skip=4, no_render=0, fixed_dt=1/60s, audio=disabled, real_time=1.` and clean close.
+
+Regression: `rl/reward_test.py --port 5667` still passed all Phase 7 checks after the C# pacing change.
+
 ## 2026-12-18 19:57:00 EET
 
 Branch: `rl-env`  
