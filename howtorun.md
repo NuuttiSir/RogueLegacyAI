@@ -106,6 +106,26 @@ cd /mnt/developmentSSD/projects/RogueLegacy1
 rl/.venv/bin/python rl/train.py --help
 ```
 
+## Does training continue automatically from the last run?
+
+No. Running `rl/.venv/bin/python rl/train.py` **without `--resume` starts a brand-new PPO model from zero** every time. Existing checkpoints stay on disk, but they are not loaded automatically (and using the same `--run-name` can overwrite checkpoint files with the same step names).
+
+To continue training from where you left off, always pass `--resume`:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+# Resume from the newest .zip in rl/checkpoints
+rl/.venv/bin/python rl/train.py --resume latest --total-timesteps 20000
+
+# Or resume from a specific checkpoint
+rl/.venv/bin/python rl/train.py \
+  --resume rl/checkpoints/phase9_clean_20000_steps.zip \
+  --total-timesteps 20000 \
+  --run-name phase9_continue
+```
+
+When resuming, `--total-timesteps` means **additional** timesteps to train (the saved timestep count is kept).
+
 ## Important training defaults
 
 - `--n-envs 4`
