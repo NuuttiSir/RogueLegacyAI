@@ -1,5 +1,82 @@
 # Changes
 
+## 2026-12-18 18:34:27 EET
+
+Branch: `rl-env`  
+Commit: `32ae754` — `Add Phase 4 lockstep timing, frame skip, and no-render mode`
+
+### Summary
+
+Implemented Phase 4: AI mode now runs with deterministic fixed 1/60 s game updates, one Python `STEP` executes `RL_FRAME_SKIP` updates (default 4) with the same action, vertical sync is disabled in AI mode, `RL_NO_RENDER=1` skips rendering while keeping the graphics device alive, and audio initialization is skipped in AI mode. Normal mode behavior is unchanged. Phase 5 has not been started.
+
+### Files changed
+
+- `RogueCastle/src/RL/RLBridge.cs`
+  - Added `Configure(Game)` called early from the `Game` constructor to read AI environment settings before content loads: `RL_AI`, `RL_FRAME_SKIP` (default `4`; invalid values log a warning and fall back to `4`), and `RL_NO_RENDER`.
+  - In AI mode sets `IsFixedTimeStep = false` and `graphics.SynchronizeWithVerticalRetrace = false`, and logs `[RL] AI mode: frame_skip=..., no_render=..., fixed_dt=1/60s, audio=disabled.`.
+  - Added `FixedTimestepTicks = 166667` (1/60 s), `FrameSkip`, and `NoRender` properties.
+  - Reworked lockstep frame handling with `m_framesRemaining`: a `STEP` runs for `RL_FRAME_SKIP` game updates before sending one observation and blocking for the next command. `JustPressed` edge state is active only on the first update of a step; held state remains active for all updates in the step. `RESET`/malformed commands still process as one update.
+  - Added `RL_FRAME_SKIP` parsing/logging and kept `CLOSE`/disconnect exit behavior.
+- `RogueCastle/src/Game.cs`
+  - Calls `RLBridge.Configure(this)` in the constructor.
+  - Skips `SoundManager` initialization/wave/sound bank loading in AI mode; existing null-audio guards make all sound calls safe no-ops.
+  - In AI mode `Update` builds a deterministic fixed `GameTime`: elapsed time is always `166667` ticks (1/60 s), `TotalGameTime` accumulates from that fixed clock, and the same fixed `GameTime` is passed through `Tween`, `ScreenManager`, `SoundManager`, `InputManager`, and `base.Update`. Normal mode keeps the original real-time/frame-limit logic.
+  - Calls `SuppressDraw()` after `EndFrame` when `RL_NO_RENDER=1`, and `Draw` returns early in no-render AI mode without touching the graphics device lifecycle.
+- `rl/smoke_test.py`
+  - Added timing output: `timing: N steps in Ts = X steps/s (frame_skip=..., Y updates/s)`.
+  - Added `--frame-skip` (default from `RL_FRAME_SKIP` or `4`), `--warmup-ready` (untimed `STEP 0` until loading/intro complete and player unlocked), and `--warmup-timeout`.
+- `rl/input_test.py`
+  - Made warmup time-based (`--warmup-timeout`, default 30 s) so it still reaches the controllable state when AI mode runs unthrottled.
+
+### Verification performed
+
+Build:
+
+```bash
+dotnet build -c Debug /mnt/developmentSSD/projects/RogueLegacy1/RogueLegacy.sln
+```
+
+Result: build succeeded with 0 errors and 1 pre-existing warning (`RogueCastle/LocaleBuilder.cs(24,31): warning CS0414`).
+
+No-render performance run:
+
+```bash
+RL_AI=1 RL_PORT=5567 RL_NO_RENDER=1 RL_FRAME_SKIP=4 \
+  timeout 60 mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle &
+python3 rl/smoke_test.py --port 5567 --steps 200 --frame-skip 4 --warmup-ready
+```
+
+Result: warmup ready after 3473 noop steps; `200 steps in 0.293s = 683.72 steps/s (frame_skip=4, 2734.87 updates/s)`; `CLOSE` closed cleanly; game exited status 0. Log showed `[RL] AI mode: frame_skip=4, no_render=1, fixed_dt=1/60s, audio=disabled.` and the same layout (`115 rooms, hash D72DF534`).
+
+Rendered performance run (`RL_NO_RENDER=0`, vsync still disabled):
+
+```bash
+RL_AI=1 RL_PORT=5573 RL_NO_RENDER=0 RL_FRAME_SKIP=4 \
+  timeout 90 mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle &
+python3 rl/smoke_test.py --port 5573 --steps 200 --frame-skip 4 --warmup-ready --warmup-timeout 45
+```
+
+Result: `200 steps in 1.050s = 190.52 steps/s (frame_skip=4, 762.10 updates/s)`; clean exit status 0.
+
+Fixed timestep / frame-skip determinism check:
+
+- `RL_FRAME_SKIP=1`: after warmup, four `STEP 2` observations moved x through `250.000412`, `258.333771`, `266.6671`, `275.000458` (first frame only sets movement speed; subsequent frames integrate at `500 / 60` px per update).
+- `RL_FRAME_SKIP=4`: one `STEP 2` after equivalent warmup ended at x `275.000458`, matching the 4-frame result exactly (`dx = 0` between modes). Net movement over the step was `25.000046` px, matching 3 integrated frames at `500 / 60 = 25.0` px.
+- Input test with `RL_FRAME_SKIP=4` and fixed timestep still passed right movement, jump (min y delta `-369.9918`), and attack (`logic=True, attack=True`), and exited 0 on `CLOSE`.
+
+Other checks:
+
+- Default `RL_FRAME_SKIP` when unset logged `frame_skip=4` and completed 30 timed steps at `735.88 steps/s` / `2943.52 updates/s` (no render), clean exit 0.
+- Normal launch without `RL_AI`: `timeout 8 mono ... --seed 12345 --start-castle` stayed alive until timeout (exit 124), with no bridge/AI log lines.
+- Abrupt Python disconnect: game logged `[RL] Python client disconnected; exiting game.` and exited status 0.
+
+### Notes
+
+- Edge inputs are applied on the first fixed update of a `STEP` and remain held for the rest of that step; to retrigger an edge action, send a release step (e.g. `STEP 0`) before pressing again.
+- Because vsync is disabled in AI mode, even `RL_NO_RENDER=0` can play back much faster than real time. Rendering is still available for visual inspection when needed.
+- Loading screen level creation runs on a background thread, so the number of warmup steps before the player is controllable can vary in wall-clock time; use `--warmup-ready` in smoke tests and deterministic reset handling in Phase 5.
+- Phase 5 has not been started.
+
 ## 2026-12-18 18:18:59 EET
 
 Branch: `rl-env`  
