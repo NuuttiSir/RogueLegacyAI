@@ -199,7 +199,10 @@ Useful options:
 cd /mnt/developmentSSD/projects/RogueLegacy1
 rl/.venv/bin/python rl/watch_latest.py --episodes 2 --seed 0
 rl/.venv/bin/python rl/watch_latest.py --max-steps 500
+rl/.venv/bin/python rl/watch_latest.py --speed 2
 ```
+
+`--speed 2` watches rendered playback at 2× real-time speed; `--speed 0.5` is slow motion.
 
 Watching/evaluation can show the live Dear ImGui rewards window alongside the game: add `--imgui` to enable it (it is off by default; `--no-imgui` is accepted).
 
@@ -220,7 +223,7 @@ rl/.venv/bin/python rl/evaluate.py \
   --same-seed
 ```
 
-`evaluate.py` passes `RL_NO_RENDER=0` and real-time pacing so you can watch the game.
+`evaluate.py` passes `RL_NO_RENDER=0` and real-time pacing so you can watch the game. Add `--speed 2` for 2× playback (e.g. `rl/.venv/bin/python rl/evaluate.py --model latest --episodes 3 --same-seed --speed 2`) or `--speed 0.5` for slow motion.
 
 ## Record episodes for exploit analysis
 

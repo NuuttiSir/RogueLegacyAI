@@ -54,6 +54,7 @@ namespace RogueCastle
         private static int m_frameSkip = DefaultFrameSkip;
         private static bool m_noRender;
         private static bool m_realTime;
+        private static float m_realTimeSpeed = 1f;
         private static long m_realTimeNextTicks;
         private static int m_framesRemaining;
         private static Game m_game;
@@ -131,10 +132,19 @@ namespace RogueCastle
             string realTimeValue = Environment.GetEnvironmentVariable("RL_REAL_TIME");
             m_realTime = realTimeValue != null &&
                 (realTimeValue.Trim() == "1" || string.Equals(realTimeValue.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+            string speedValue = Environment.GetEnvironmentVariable("RL_REAL_TIME_SPEED");
+            float speed;
+            if (string.IsNullOrEmpty(speedValue) == false
+                && float.TryParse(speedValue.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out speed)
+                && speed > 0f)
+                m_realTimeSpeed = speed;
+            string speedSuffix = (m_realTime && Math.Abs(m_realTimeSpeed - 1f) > 0.001f)
+                ? ", real_time_speed=" + m_realTimeSpeed.ToString(CultureInfo.InvariantCulture)
+                : "";
             Console.WriteLine("[RL] AI mode: frame_skip=" + m_frameSkip.ToString(CultureInfo.InvariantCulture) +
                 ", no_render=" + (m_noRender ? "1" : "0") +
                 ", fixed_dt=1/60s, audio=disabled" +
-                (m_realTime ? ", real_time=1." : "."));
+                (m_realTime ? ", real_time=1" + speedSuffix + "." : "."));
         }
 
         public static void Initialize(Game game)
@@ -293,10 +303,10 @@ namespace RogueCastle
             ReadNextCommand();
         }
 
-        // RL: optional wall-clock pacing for watching rendered playback at 60 updates/s.
+        // RL: optional wall-clock pacing for watching rendered playback (1x = 60 updates/s).
         private static void WaitRealTimeFrame()
         {
-            long period = Stopwatch.Frequency / 60;
+            long period = (long)(Stopwatch.Frequency / (60.0 * m_realTimeSpeed));
             if (period <= 0)
                 return;
 

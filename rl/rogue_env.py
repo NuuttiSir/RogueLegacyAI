@@ -55,6 +55,7 @@ class RogueLegacyEnv(gym.Env):
         io_timeout: float = 30.0,
         shutdown_timeout: float = 5.0,
         real_time: bool | None = None,
+        playback_speed: float = 1.0,
         no_render: bool | None = None,
         use_xvfb: bool | None = None,
         log_path: str | os.PathLike[str] | None = None,
@@ -67,6 +68,8 @@ class RogueLegacyEnv(gym.Env):
             raise ValueError(f"unsupported render_mode {render_mode!r}; use None or 'human'")
         if frame_skip < 1:
             raise ValueError("frame_skip must be >= 1")
+        if playback_speed <= 0:
+            raise ValueError("playback_speed must be > 0")
         if guide_right_rooms < 0:
             raise ValueError("guide_right_rooms must be >= 0")
         if launch_timeout <= 0 or io_timeout <= 0 or shutdown_timeout <= 0:
@@ -88,6 +91,7 @@ class RogueLegacyEnv(gym.Env):
         self._shutdown_timeout = float(shutdown_timeout)
         self._no_render = bool(no_render)
         self._real_time = bool(real_time)
+        self._playback_speed = float(playback_speed)
         self._initial_seed = int(seed)
         self._fixed_seed = bool(fixed_seed)
         self._guide_right_rooms = int(guide_right_rooms)
@@ -166,6 +170,7 @@ class RogueLegacyEnv(gym.Env):
         env["RL_FRAME_SKIP"] = str(self._frame_skip)
         env["RL_NO_RENDER"] = "1" if self._no_render else "0"
         env["RL_REAL_TIME"] = "1" if self._real_time else "0"
+        env["RL_REAL_TIME_SPEED"] = f"{self._playback_speed:.6g}"
 
         stdout: Any = subprocess.DEVNULL
         stderr: Any = subprocess.DEVNULL
