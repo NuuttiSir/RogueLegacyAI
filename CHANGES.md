@@ -1,5 +1,39 @@
 # Changes
 
+## 2026-12-18 23:59:08 EET
+
+Branch: `rl-env`  
+Commit: `bc0ccab` — `Add escalating room-loop revisit penalties`
+
+### Summary
+
+Added a harsher general penalty for room looping. Re-entering any already-visited room (other than the special first-castle-room backtrack) now costs `-10.0` per previous visit: first revisit `-10`, second revisit to the same room `-20`, third `-30`, etc. This accumulates per room across the episode and is tunable in `RLRewardConfig.RoomRevisitPenalty`. The existing `CastleEntrance` revisit penalty (`-100.0`) remains separate.
+
+### Files changed
+
+- `RogueCastle/src/RL/RLRewardConfig.cs`
+  - Added `RoomRevisitPenalty = 10.0f`.
+  - Added `RoomLoop` to `RLRewardBreakdown` and included it in `Total`.
+- `RogueCastle/src/RL/RLEvents.cs`
+  - Replaced the visited-room set with per-room visit counts (`Dictionary<string, int>`).
+  - On revisiting a rewardable room: increments loop units by the number of previous visits (1, 2, 3, ...); `CastleEntrance` continues to use `CastleEntranceRevisitPenalty`.
+  - Computes `breakdown.RoomLoop = -(loopUnits * RoomRevisitPenalty)` and resets it per step.
+- `RogueCastle/src/RL/RLBridge.cs`
+  - Added `info.reward_breakdown.room_loop`.
+- `RogueCastle/src/RL/RLRewardLog.cs`
+  - Manual ledger logs `ROOM LOOP` with the escalating negative reward.
+- `rl/reward_test.py`
+  - Added `room_loop` to expected breakdown keys, sign checks, and `-10.0` scaling checks.
+
+### Verification performed
+
+- Build succeeded with 0 errors (pre-existing `LocaleBuilder` warning).
+- Room-loop probe (`seed=0`, fixed seed, `guide_right_rooms=3`) bouncing between the starting normal room and the room to its left:
+  - First return to each previously visited room: `room_loop=-10`, step reward `-10.001`.
+  - Second revisit to the same room: `room_loop=-20`, step reward `-20.001`.
+  - `CastleEntrance` backtrack still separately gave `backtrack=-100` / reward `-100.001`.
+- `rl/reward_test.py --port 5672` still passes all checks (with `room_loop: 0` in non-looping paths).
+
 ## 2026-12-18 21:21:49 EET
 
 Branch: `rl-env`  
