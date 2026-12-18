@@ -1,5 +1,69 @@
 # Changes
 
+## 2026-12-18 18:18:59 EET
+
+Branch: `rl-env`  
+Commit: `2b4b69f` — `Add Phase 3 RL action input injection and test`
+
+### Summary
+
+Implemented Phase 3: when `RL_AI=1`, logical gameplay input is now driven by discrete actions sent through `STEP <action>` instead of keyboard/gamepad input. Edge (`JustPressed`) and held (`Pressed`) states are tracked separately so jump height and repeated held actions work correctly. When `RL_AI` is unset, original hardware input behavior is unchanged. Phase 4 has not been started.
+
+### Files changed
+
+- `InputSystem/InputMap.cs`
+  - Added static `RLInputPressedOverride` and `RLInputJustPressedOverride` delegates.
+  - `InputMap.Pressed(int)` and `InputMap.JustPressed(int)` return the override result when set; otherwise they fall through to the original gamepad/keyboard logic.
+- `RogueCastle/src/RL/RLBridge.cs`
+  - Installs the `InputMap` overrides in `Initialize()` only when `RL_AI=1`.
+  - Maps discrete actions 0–11 to held logical buttons: noop, left, right, jump, attack, left+jump, right+jump, left+attack, right+attack, down+attack, dash right, spell. These are routed to `InputMapType.PLAYER_*` ids (`LEFT1/2`, `RIGHT1/2`, `JUMP1/2`, `ATTACK`, `DASHRIGHT`, `DOWN1/2`, `SPELL1`; mappings for block/up/dash-left exist but are not assigned by the current action table).
+  - Tracks `m_currentButtons`, `m_previousButtons`, and `m_justPressedButtons` per `STEP`: `Pressed` reflects held buttons and `JustPressed` is only true on the first step where a button transitions from up to down. Repeating an action keeps it held; releasing and pressing again produces a new edge.
+  - Observation `info` now also includes diagnostics used by the test: `logic` (current logic set active), `attack` (attack logic set active), and `locked` (player controls locked).
+  - `RESET`/`CLOSE` reset input state as well.
+- `RogueCastle/src/Game Objects/Player/PlayerObj.cs`
+  - Added `IsLogicSetActive` and `IsAttacking` read-only properties for observation/test verification.
+- `rl/input_test.py` (new, executable)
+  - Connects to the bridge, sends `STEP 0` until the castle finishes loading and the starting-room intro unlocks controls, then verifies repeated `STEP 2` moves right, `STEP 3` jumps, and `STEP 4` starts the attack logic set; prints observations and sends `CLOSE`.
+
+### Verification performed
+
+Build:
+
+```bash
+dotnet build -c Debug /mnt/developmentSSD/projects/RogueLegacy1/RogueLegacy.sln
+```
+
+Result: build succeeded with 0 errors and 1 pre-existing warning (`RogueCastle/LocaleBuilder.cs(24,31): warning CS0414`).
+
+Input test with game running:
+
+```bash
+RL_AI=1 RL_PORT=5565 timeout 90 mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle &
+python3 rl/input_test.py --port 5565
+```
+
+Result:
+
+- Warmup waited 167 noop steps for loading and the starting-room intro to finish (`locked=False`), observation `[253.698929, 620.210754, 100]`.
+- Repeated `STEP 2` (20 steps): x increased `253.698929` → `332.87027` (`delta=79.1713`), confirming right movement.
+- Repeated `STEP 3` (12 steps): y decreased from baseline `620.1879` to `520.5661` (`delta=-99.6218`), confirming jump.
+- After landing, one `STEP 4` reported `logic=True`, `attack=True`, confirming the weapon swing started.
+- `CLOSE` produced a clean server disconnect and the game exited with status 0. Deterministic layout remained `115 rooms, hash D72DF534`.
+
+Normal-mode check:
+
+```bash
+timeout 8 mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle
+```
+
+Result: game stayed alive until timeout (exit 124); no bridge messages were logged.
+
+### Notes
+
+- During `--start-castle`, the generated castle begins with the starting-room intro (`StartingRoomObj.OnEnter`) which locks controls and auto-walks the player right for about a second. Tests must wait for `locked=false` before expecting injected actions to move the player; this is expected existing game behavior and may be skipped during reset/menu work in Phase 5.
+- Action `10` maps to right dash (`PLAYER_DASHRIGHT`); dashing itself requires the dash ability/rune, so it is a no-op for a fresh Knight without that ability.
+- Frame skipping is not implemented yet; Phase 4 must drive held/edge state per fixed game frame when one `STEP` spans multiple updates.
+
 ## 2026-12-18 17:47:18 EET
 
 Branch: `rl-env`  
