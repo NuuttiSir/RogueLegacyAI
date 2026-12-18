@@ -288,6 +288,9 @@ namespace RogueCastle
                 // Take this out when building release version.
                 XMLCompiler.CompileEnemies(enemyList, Directory.GetCurrentDirectory());
             }
+
+            // RL: start TCP bridge after startup initialization when RL_AI=1.
+            RLBridge.Initialize(this);
         }
 
         public static void InitializeGlobalInput()
@@ -635,6 +638,10 @@ namespace RogueCastle
 
         protected override void Update(GameTime gameTime)
         {
+            // RL: lockstep TCP control and observations in AI mode.
+            if (RLBridge.AIEnabled && RLBridge.BeginFrame(this) == false)
+                return;
+
             //if (InputManager.JustPressed(Keys.B, null))
             //{
             //    //Game.PlayerStats.TimesCastleBeaten = 0;
@@ -866,6 +873,18 @@ namespace RogueCastle
 
             if (m_previouslyActiveCounter > 0)
                 m_previouslyActiveCounter -= 0.016f;
+
+            // RL: send observation after processing, then block for the next command.
+            if (RLBridge.AIEnabled)
+                RLBridge.EndFrame(this);
+        }
+
+        // RL: release bridge socket resources on normal game exit.
+        protected override void OnExiting(object sender, EventArgs args)
+        {
+            if (RLBridge.AIEnabled)
+                RLBridge.Shutdown();
+            base.OnExiting(sender, args);
         }
 
         private float m_previouslyActiveCounter = 0; // This makes sure your very first inputs upon returning after leaving the screen does not register (no accidental inputs happen).
