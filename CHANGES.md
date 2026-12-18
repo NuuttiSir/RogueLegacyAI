@@ -1,5 +1,23 @@
 # Changes
 
+## 2026-12-19 01:48:03 EET
+
+Branch: `rl-env`  
+Commit: `8be880b` — `Prevent progress reward oscillation exploit`
+
+### Summary
+
+- **Progress reward is now bounded to new furthest-right ground in the current room.** Backward motion, pacing, and left/right oscillation pay zero `progress` and do not reset `stuck_steps`; `stuck_steps` only resets on new forward progress or a reward event. This removes the twitch-loop reward exploit (`+0.005` every step while pacing). See `REWARDS.md`.
+- **Added `train.py --ent-coef`** (default `0.0`) passed to PPO / applied on resume, to make entropy regularization easy to test against premature action collapse. Documented a `--vary-seeds --ent-coef 0.005` retrain recipe in `howtorun.md`.
+- **Updated `rl/reward_test.py`**: moving left or returning over covered ground must pay zero progress; the old 2-right/2-left loop now truncates via `stuck_steps=300` with `-30` instead of surviving to max steps.
+- Fixed `REWARDS.md` ImGui wording to reflect opt-in `--imgui` default off (and updated `optimization.md` loop notes).
+
+### Verification performed
+
+- C# build succeeded with 0 errors (pre-existing `LocaleBuilder` warning).
+- `rl/reward_test.py --port 5677`: all checks pass; stuck truncation at `episode_step=377`; oscillation loop now truncates at `episode_step=318` (`stuck_steps=300`, `stuck=-30.0`, latched and cleared by RESET); room/combat/death checks pass.
+- Smoke-trained `--n-envs 2 --total-timesteps 2048 --no-watch --vary-seeds --ent-coef 0.01` to `/tmp/loopfix_ckpt`: exit 0, final/best checkpoints saved, `ent_coef` accepted.
+
 ## 2026-12-19 01:18:50 EET
 
 Branch: `rl-env`  
