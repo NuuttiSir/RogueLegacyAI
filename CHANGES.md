@@ -1,5 +1,50 @@
 # Changes
 
+## 2026-12-18 17:40:44 EET
+
+Branch: `rl-env`  
+Commits: `e46a394` — `Add Phase 1 RL reconnaissance report`; `40e0d53` — `Make README specific to RogueLegacyAI fork`
+
+### Summary
+
+Completed Phase 1 (read-only recon) of the RL environment plan and documented the fork.
+
+- Added `RL_RECON.md`, covering all 10 Phase 1 questions with exact source paths and line numbers: project frameworks, game loop/timing, input, screens, player, enemies, projectiles, rooms/transitions, new-run/new-heir flow, gold and death.
+- Rewrote `README.md` to describe this fork and its current fixed-seed / direct-castle launcher options.
+- No game source files were changed in Phase 1.
+
+### Key recon findings
+
+- Game/engine projects target `net40`; no `<LangVersion>` override. New files under `RogueCastle/src/RL/` are compiled automatically by SDK globbing.
+- `Game.Update` (`RogueCastle/src/Game.cs:636`) clamps slow frames using 1/40 s forced `GameTime` objects and updates the static `Game.TotalGameTime`; `IsFixedTimeStep = false`.
+- Logical input actions are answered by `InputMap.JustPressed` / `Pressed` (`InputMap.cs:79`, `:124`); `PlayerObj.InputControls()` is at `PlayerObj.cs:737-1229`, with a few direct `InputManager` checks elsewhere.
+- Castle gameplay runs in `ProceduralLevelScreen`; room transitions are detected in `CheckForRoomTransition` (`ProceduralLevelScreen.cs:1190-1448`).
+- Player death enters `PlayerObj.HitPlayer` → `Kill()` → `RunGameOver()` → `GameOverScreen`, which persists post-death flags before returning to title/lineage.
+- Gold is awarded in `ItemDropObj.GiveReward` (`ItemDropObj.cs:89-147`), where `Game.PlayerStats.Gold` is incremented at `:103`.
+
+### Verification performed
+
+Build:
+
+```bash
+dotnet build -c Debug /mnt/developmentSSD/projects/RogueLegacy1/RogueLegacy.sln
+```
+
+Result: build succeeded with 0 errors and 1 pre-existing warning (`RogueCastle/LocaleBuilder.cs(24,31): warning CS0414`).
+
+Run check:
+
+```bash
+timeout 12 mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle
+```
+
+Result: game stayed running until timeout; level creation succeeded with `[RL] Level layout: 115 rooms, hash D72DF534`. Only pre-existing turret-delay warnings were printed.
+
+### Notes
+
+- Full recon details and Phase 2+ risks are in `RL_RECON.md`.
+- Phase 2 has not been started.
+
 ## 2026-12-18 13:50:20 EET
 
 Branch: `rl-env`  
