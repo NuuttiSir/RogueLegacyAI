@@ -1,5 +1,42 @@
 # Changes
 
+## 2026-12-19 00:10:04 EET
+
+Branch: `rl-env`  
+Commit: `10e005d` — `Add ImGui reward monitor, best-model watch, and stronger room discovery reward`
+
+### Summary
+
+- Added a live **Dear ImGui reward window** (`dearpygui`) during training and rendered evaluation/watch:
+  - Shows episode return, last step reward/action/step/seed, cumulative episode breakdown for every reward component, last-step breakdown, per-env returns in training, and the last 6 reward events.
+  - Enabled by default when a display is available (`--no-imgui` disables it); shows the tracked/rendered env during training.
+- Added **best-reward model tracking** and `--watch-after-best`:
+  - Callback saves `<run-name>_best.zip` whenever rolling mean episode reward (`rollout/ep_rew_mean`) makes a new high; prints score/timesteps.
+  - `--watch-after-best` launches rendered real-time evaluation of the best model after training (falling back to final if no episode completed).
+  - `--watch-after-max-steps` caps post-training watch episodes.
+- Increased **new room discovery** reward from `+1.0` to **`+5.0`** per unique room (`RLRewardConfig.RoomEnteredReward`); revisit penalties unchanged.
+- Added `REWARDS.md` documenting every reward/loss component, value, condition, key, and tunable config field.
+- Manual ledger and protocol breakdown now include all components including `room_loop` and `backtrack`; ImGui uses the same keys.
+
+### Files changed
+
+- `rl/reward_gui.py` (new): `RewardImGui` DearPyGui wrapper, reward event formatting, cumulative/last breakdown display, parallel-env rows, safe headless disable and context cleanup.
+- `rl/evaluate.py` / `rl/watch_latest.py`: integrated ImGui monitor during rendered episodes; `--imgui`/`--no-imgui` flags, pass-through in `watch_latest.py`.
+- `rl/train.py`: callback tracks best rolling reward and saves `<run-name>_best.zip`; increments ImGui training monitor (~20Hz updates); `--watch-after-best`, `--watch-after-max-steps`, `--imgui/--no-imgui`; post-training watch now runs `evaluate.py` in a subprocess (avoids DearPyGui context restart issues).
+- `rl/requirements.txt`: pinned `dearpygui==2.3.1` and installed it in `rl/.venv`.
+- `RogueCastle/src/RL/RLRewardConfig.cs`: `RoomEnteredReward = 5.0f`.
+- `rl/reward_test.py`: updated room reward expectations to `+5.0`.
+- `REWARDS.md` (new): full reward/loss reference table.
+- `howtorun.md`: documented `--watch-after-best`, `--watch-after-max-steps`, ImGui window flags, and `REWARDS.md`.
+
+### Verification performed
+
+- C# build succeeded with 0 errors (pre-existing `LocaleBuilder` warning).
+- `rl/reward_test.py --port 5673`: passes with room entries `room=5.0000 reward=4.999000`; all earlier reward/death/truncation checks pass.
+- DearPyGui smoke test: window created, updated, rendered 10 frames, closed without error.
+- Rendered evaluation with ImGui (`--model test1_final.zip --episodes 1 --max-steps 5`): exit `0`.
+- Short training with ImGui + best model (`--n-envs 2 --total-timesteps 4096 --no-watch --imgui --watch-after-best --watch-after-episodes 1 --watch-after-max-steps 20`): best checkpoint saved at 2048 (`-997.647`) and 4096 (`-502.753`), final saved, best-reward subprocess evaluated and exited `0`.
+
 ## 2026-12-18 23:59:08 EET
 
 Branch: `rl-env`  
