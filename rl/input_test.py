@@ -102,12 +102,13 @@ def main():
             last_warmup = bridge.step(0)
             obs = last_warmup["obs"]
             info = last_warmup.get("info", {})
-            if obs[1] != 1 and info.get("locked") is False:
+            # obs[4] is hp_fraction (>0 only once the player exists); obs[0..1] are normalized x/y.
+            if obs[4] > 0.0 and info.get("locked") is False:
                 # One extra no-op confirms the player is no longer being auto-moved.
                 warmup_steps += 1
                 settle = bridge.step(0)
-                if abs(settle["obs"][0] - obs[0]) < 0.01:
-                    print(f"warmup: ready after {warmup_steps} steps, obs={settle['obs']} info={settle.get('info')}")
+                if abs(settle["obs"][0] - obs[0]) < 0.001:
+                    print(f"warmup: ready after {warmup_steps} steps, player_obs={settle['obs'][:12]} info={settle.get('info')}")
                     ready = True
                     break
         if not ready:
@@ -126,7 +127,7 @@ def main():
         moved_right = end_x > start_x
         ok &= moved_right
         print(f"right: start_x={start_x} end_x={end_x} delta={end_x - start_x:.4f} -> {'OK' if moved_right else 'FAIL'}")
-        print(f"  last obs={last['obs']} info={last.get('info')}")
+        print(f"  last player_obs={last['obs'][:12]} info={last.get('info')}")
 
         # 2. Jump: y should decrease (screen coordinates) during STEP 3.
         baseline_y = last["obs"][1]
@@ -136,8 +137,8 @@ def main():
             y = msg["obs"][1]
             min_y = min(min_y, y)
             if i < 5 or i == args.jump_steps - 1:
-                print(f"jump {i}: obs={msg['obs']}")
-        jumped = min_y < baseline_y - 1.0
+                print(f"jump {i}: player_obs={msg['obs'][:12]}")
+        jumped = min_y < baseline_y - 0.02
         ok &= jumped
         print(f"jump: baseline_y={baseline_y} min_y={min_y} delta={min_y - baseline_y:.4f} -> {'OK' if jumped else 'FAIL'}")
 
@@ -146,7 +147,7 @@ def main():
         for i in range(90):
             msg = bridge.step(0)
             landed_y = msg["obs"][1]
-            if i >= 1 and abs(landed_y - baseline_y) < 2.0:
+            if i >= 1 and abs(landed_y - baseline_y) < 0.01:
                 break
         print(f"land: y={landed_y} (baseline_y={baseline_y})")
 
@@ -157,7 +158,7 @@ def main():
             info = msg.get("info", {})
             frame_attacking = bool(info.get("attack")) or bool(info.get("logic"))
             attacked |= frame_attacking
-            print(f"attack {i}: obs={msg['obs']} attack={frame_attacking} info={info}")
+            print(f"attack {i}: player_obs={[round(v, 4) for v in msg['obs'][:12]]} attack={frame_attacking} info={info}")
         ok &= attacked
         print(f"attack: started={attacked} over {args.attack_steps} steps -> {'OK' if attacked else 'FAIL'}")
 

@@ -96,29 +96,31 @@ def main():
         # Wait for the starting room intro and controls to unlock.
         for _ in range(100):
             msg = bridge.step(0)
-            if msg["obs"][1] != 1 and msg.get("info", {}).get("locked") is False:
+            # obs[4] is hp_fraction (>0 only once the player exists).
+            if msg["obs"][4] > 0.0 and msg.get("info", {}).get("locked") is False:
                 break
         else:
             raise RuntimeError("player did not become controllable")
 
         rng = random.Random(args.rng_seed)
         died_at = None
-        last_health = msg["obs"][2]
+        last_health = msg["obs"][4]
         for step in range(args.max_steps):
             action = rng.choice([2, 6, 6, 8, 4, 3, 5, 7, 9, 0, 10, 11, 2, 6, 8])
             msg = bridge.step(action)
-            if msg["obs"][2] != last_health:
-                last_health = msg["obs"][2]
-                print(f"step {step}: action={action} obs={msg['obs']} done={msg['done']}")
+            hp_frac = msg["obs"][4]
+            if hp_frac != last_health:
+                last_health = hp_frac
+                print(f"step {step}: action={action} hp_fraction={hp_frac} player_obs={[round(v, 3) for v in msg['obs'][:12]]} done={msg['done']}")
             if msg.get("done"):
                 died_at = step
                 break
         if died_at is None:
             raise RuntimeError(f"player did not die within {args.max_steps} steps")
 
-        if msg["obs"][2] > 0:
-            raise RuntimeError(f"done=true but health is positive: {msg['obs']}")
-        print(f"death: done=true at step {died_at}, obs={msg['obs']}")
+        if msg["obs"][4] > 0:
+            raise RuntimeError(f"done=true but hp_fraction is positive: {msg['obs'][:12]}")
+        print(f"death: done=true at step {died_at}, player_obs={[round(v, 3) for v in msg['obs'][:12]]}")
 
         # done must remain true while waiting for RESET.
         for _ in range(2):
@@ -128,12 +130,12 @@ def main():
         print("death persistence: OK")
 
         reset_msg = bridge.reset(args.seed)
-        if reset_msg.get("done") or reset_msg["obs"][2] <= 0:
-            raise RuntimeError(f"RESET after death did not revive player: {reset_msg}")
+        if reset_msg.get("done") or reset_msg["obs"][4] <= 0:
+            raise RuntimeError(f"RESET after death did not revive player: {reset_msg['obs'][:12]}")
         step_msg = bridge.step(0)
         if step_msg.get("done"):
             raise RuntimeError(f"fresh run after RESET is marked done: {step_msg}")
-        print(f"reset-after-death: OK obs={reset_msg['obs']}")
+        print(f"reset-after-death: OK player_obs={[round(v, 3) for v in reset_msg['obs'][:12]]}")
 
         bridge.close()
         print("server closed connection cleanly")

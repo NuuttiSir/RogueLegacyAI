@@ -142,6 +142,53 @@ namespace RogueCastle
             }
         }
 
+        // RL: combat readiness flags for the observation vector.
+        public bool IsAttackReady
+        {
+            get
+            {
+                return IsKilled == false
+                    && m_currentLogicSet.IsActive == false
+                    && State != STATE_BLOCKING
+                    && State != STATE_TANOOKI
+                    && Game.PlayerStats.Class != ClassType.Dragon;
+            }
+        }
+
+        public bool IsSpellReady
+        {
+            get
+            {
+                return IsKilled == false
+                    && m_spellCastDelay <= 0
+                    && m_rapidSpellCastDelay <= 0;
+            }
+        }
+
+        public bool IsDashReady
+        {
+            get
+            {
+                return IsKilled == false
+                    && m_dashCooldownCounter <= 0
+                    && CanAirDash
+                    && State != STATE_BLOCKING
+                    && State != STATE_TANOOKI
+                    && (m_isTouchingGround == true || m_airDashCount < TotalAirDashes);
+            }
+        }
+
+        public bool IsBlockReady
+        {
+            get
+            {
+                return IsKilled == false
+                    && CanBlock
+                    && State != STATE_TANOOKI
+                    && m_currentLogicSet.IsActive == false;
+            }
+        }
+
         private bool m_lockControls;
         private InputMap m_debugInputMap;
 
@@ -2614,6 +2661,9 @@ namespace RogueCastle
             m_ambilevousTimer = 0.5f;
             m_wizardSparkleCounter = 0.2f;
             m_flipTween = null;
+            m_isTouchingGround = false;
+            m_blinkTimer = 0;
+            m_closestGround = null;
             CurrentHealth = MaxHealth;
             CurrentMana = MaxMana;
         }

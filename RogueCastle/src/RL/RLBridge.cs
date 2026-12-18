@@ -59,6 +59,7 @@ namespace RogueCastle
         private static Command m_pendingCommand;
         private static bool m_hasPendingCommand;
         private static int m_currentAction;
+        private static readonly float[] m_observation = new float[RLObservation.Length];
         private static int m_currentButtons;
         private static int m_previousButtons;
         private static int m_justPressedButtons;
@@ -352,30 +353,22 @@ namespace RogueCastle
 
         private static string BuildObservation(Game game)
         {
-            float playerX = 0f;
-            float playerY = 0f;
-            float health = 0f;
-
             PlayerObj player = null;
             if (game != null && Game.ScreenManager != null)
                 player = Game.ScreenManager.Player;
 
-            if (player != null)
-            {
-                playerX = player.Position.X;
-                playerY = player.Position.Y;
-                health = player.CurrentHealth;
-            }
-
             bool done = player != null && player.IsKilled;
 
-            StringBuilder builder = new StringBuilder(128);
+            RLObservation.Fill(game, m_observation);
+
+            StringBuilder builder = new StringBuilder(1536);
             builder.Append("{\"obs\":[");
-            AppendFloat(builder, playerX);
-            builder.Append(',');
-            AppendFloat(builder, playerY);
-            builder.Append(',');
-            AppendFloat(builder, health);
+            for (int i = 0; i < RLObservation.Length; i++)
+            {
+                if (i > 0)
+                    builder.Append(',');
+                AppendFloat(builder, m_observation[i]);
+            }
             builder.Append("],\"reward\":0.0,\"done\":");
             builder.Append(done ? "true" : "false");
             builder.Append(",\"truncated\":false,\"info\":{\"step\":");

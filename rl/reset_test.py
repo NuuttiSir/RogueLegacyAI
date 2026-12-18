@@ -124,6 +124,7 @@ def main():
     bridge = Bridge(sock, args.io_timeout)
     rss_warmup_kb = None
     observed_done = 0
+    obs_len = None
     total_steps = 0
     reset_total = 0.0
     reset_max = 0.0
@@ -138,9 +139,16 @@ def main():
             reset_resp = bridge.reset(args.seed)
             if reset_resp.get("done"):
                 raise RuntimeError(f"RESET returned done=true: {reset_resp}")
+            if obs_len is None:
+                # Python reads observation length from the first RESET response.
+                obs_len = len(reset_resp["obs"])
+            elif len(reset_resp["obs"]) != obs_len:
+                raise RuntimeError(f"obs length changed: {len(reset_resp['obs'])} != {obs_len}")
             run = [reset_resp["obs"]]
             for action in fixed_actions:
                 msg = bridge.step(action)
+                if len(msg["obs"]) != obs_len:
+                    raise RuntimeError(f"obs length changed during determinism run: {len(msg['obs'])} != {obs_len}")
                 run.append(msg["obs"])
             determinism_runs.append(run)
         if determinism_runs[0] != determinism_runs[1]:
@@ -151,7 +159,7 @@ def main():
             )
         print(
             f"determinism: OK ({len(fixed_actions) + 1} samples identical, "
-            f"seed={args.seed}, final_obs={determinism_runs[0][-1]})"
+            f"seed={args.seed}, obs_len={obs_len}, final_player_obs={determinism_runs[0][-1][:12]})"
         )
 
         # 2. Loop resets with random actions in between.
@@ -164,15 +172,20 @@ def main():
             reset_elapsed = time.monotonic() - t0
             reset_total += reset_elapsed
             reset_max = max(reset_max, reset_elapsed)
+            if len(reset_resp["obs"]) != obs_len:
+                raise RuntimeError(f"reset {i} obs length changed: {len(reset_resp['obs'])} != {obs_len}")
             if reset_resp.get("done"):
                 raise RuntimeError(f"reset {i} seed {seed} returned done=true: {reset_resp}")
-            if reset_resp["obs"][2] <= 0:
+            # obs[4] is hp_fraction.
+            if reset_resp["obs"][4] <= 0:
                 raise RuntimeError(f"reset {i} seed {seed} returned dead health: {reset_resp}")
 
             t1 = time.monotonic()
             for _ in range(args.steps):
                 action = rng.randrange(12)
                 msg = bridge.step(action)
+                if len(msg["obs"]) != obs_len:
+                    raise RuntimeError(f"step obs length changed: {len(msg['obs'])} != {obs_len}")
                 total_steps += 1
                 if msg.get("done"):
                     observed_done += 1
@@ -202,7 +215,7 @@ def main():
                 f"(baseline at reset {min(args.rss_warmup, args.resets)})"
             )
         print(
-            f"stress OK: {args.resets} resets, {total_steps} random steps, "
+            f"stress OK: {args.resets} resets, {total_steps} random steps, obs_len={obs_len}, "
             f"done_steps={observed_done}, elapsed={stress_elapsed:.2f}s, "
             f"avg_reset={reset_total / args.resets:.4f}s max_reset={reset_max:.4f}s"
         )
