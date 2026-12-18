@@ -10,8 +10,8 @@ The script verifies:
   - RESET response has zero reward/breakdown, episode_step=0, truncated=false.
   - Every counted step has -0.01 step penalty and reward == sum(breakdown).
   - Stuck truncation after 300 unchanged, eventless steps, latching until RESET.
-  - Room entry +5.0, damage dealt +0.01/HP, gold +0.001/gold, damage taken
-    -0.02/HP fire at the right time on a deterministic seed=14345 run.
+  - Room entry +5.0, damage dealt +0.01/HP, gold +0.01/gold, damage taken
+    -0.05/HP fire at the right time on a deterministic seed=14345 run.
   - Death -10.0 fires once on the death step, done=true persists, and RESET
     clears the episode/death state.
   - Max-step truncation at episode_step=5000 with truncated latched until RESET.
@@ -166,8 +166,8 @@ def check_message(msg, label, obs_len, counted_step=True):
         raise RuntimeError(f"{label}: positive room_loop penalty {breakdown}")
     weight_checks = (
         ("damage_dealt", 0.01, label),
-        ("damage_taken", -0.02, label),
-        ("gold", 0.001, label),
+        ("damage_taken", -0.05, label),
+        ("gold", 0.01, label),
         ("room", 5.0, label),
         ("backtrack", -100.0, label),
         ("room_loop", -10.0, label),
@@ -379,11 +379,11 @@ def test_room_and_combat_rewards(bridge, obs_len):
         raise RuntimeError(
             f"first damage_dealt reward {first_damage_dealt[1]} != 0.25 (25 HP * 0.01)"
         )
-    if abs(first_gold[1] - 0.01) > TOL:
-        raise RuntimeError(f"first gold reward {first_gold[1]} != 0.01 (10 gold * 0.001)")
-    if abs(first_damage_taken[1] + 0.4) > TOL:
+    if abs(first_gold[1] - 0.1) > TOL:
+        raise RuntimeError(f"first gold reward {first_gold[1]} != 0.1 (10 gold * 0.01)")
+    if abs(first_damage_taken[1] + 1.0) > TOL:
         raise RuntimeError(
-            f"first damage_taken reward {first_damage_taken[1]} != -0.4 (-20 HP * 0.02)"
+            f"first damage_taken reward {first_damage_taken[1]} != -1.0 (-20 HP * 0.05)"
         )
     print("room/combat rewards: OK")
     return obs_len

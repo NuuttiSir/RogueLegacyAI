@@ -110,9 +110,9 @@ Current reward components: `damage_dealt`, `damage_taken`, `gold`, `room`, `deat
 - **Episode-length normalization** — currently return is total undiscounted over up to 5000 steps; shorter episodes can look better due to less step penalty, creating stand-still/stuck exploit. Normalize comparison or penalize stuck truncation as failure.
 - **Reward variance / scale**: use mean/std reward normalization per episode; clip per-step reward; separate raw metrics from shaped reward.
 - **Survival bonus** — small positive reward per step alive (instead of negative step penalty), or bonus at checkpoints, to counter early termination.
-- **Health-preserving reward** — small reward for HP fraction retained; penalty for damage fraction rather than raw HP (makes scaling invariant); current -0.02/HP scales with max HP.
+- **Health-preserving reward** — small reward for HP fraction retained; penalty for damage fraction rather than raw HP (makes scaling invariant); current -0.05/HP scales with max HP.
 - **Damage-taken cap or shield reward** — reward dodging/blocking if block action usable; currently Knight block may be unusable (obs shows `block_ready=0`), so don’t over-reward block until class/runes allow it.
-- **Gold** is tiny (`0.001/gold`, 10 gold = +0.01); likely irrelevant vs +5 rooms. Could increase for early curriculum or remove to reduce noise.
+- **Gold** is now `+0.01/gold` (10 gold = +0.10), still small vs +5 rooms but more noticeable. Tune or remove to reduce noise.
 - **Novelty/count-based exploration reward** — count unique visited rooms, unique enemies damaged/killed, unique room coordinates; reward first visits to each. Already partially `room` unique; add novelty over number of rooms/enemy types.
 - **Intrinsic reward for trying new actions** — entropy bonus does this statistically; explicit action-novelty bonus risks dithering.
 - **Immediate damage-dealt feedback**: `damage_dealt` currently only on actual HP loss; spells/sword hit detection may be rare. Reward “attack connects” separately from HP loss to teach aim/timing, then fade it out.
