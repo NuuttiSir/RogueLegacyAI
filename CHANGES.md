@@ -1,5 +1,22 @@
 # Changes
 
+## 2026-12-19 00:32:11 EET
+
+Branch: `rl-env`  
+Commit: `63fcfb2` — `Increase damage-taken loss and gold reward`
+
+### Summary
+
+- `DamageTakenPerHp`: `0.02` → **`0.05`** per HP lost (20 HP hit now `-1.00` instead of `-0.40`).
+- `GoldPerUnit`: `0.001` → **`0.01`** per gold (10 gold now `+0.10` instead of `+0.01`).
+
+Updated `REWARDS.md`, `rl/reward_test.py`, `reward_gui.py` weight metadata, and `optimization.md`. Main repo changes only; the side worktree was returned to clean HEAD.
+
+### Verification performed
+
+- C# build succeeded with 0 errors (pre-existing `LocaleBuilder` warning).
+- `rl/reward_test.py --port 5675` passes: `gold=0.1000`, `damage_taken=-1.0000`, room `4.990000`, all other checks pass.
+
 ## 2026-12-19 00:19:36 EET
 
 Branch: `rl-env`  
