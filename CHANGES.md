@@ -1,5 +1,90 @@
 # Changes
 
+## 2026-12-18 19:02:25 EET
+
+Branch: `rl-env`  
+Commit: `a8bbf99` — `Add Phase 5 synchronous RESET, death handling, and stress tests`
+
+### Summary
+
+Implemented Phase 5: `RESET <seed>` now synchronously disposes the previous run, resets fixed Knight/Dagger starting stats and player state, seeds `CDGMath`, and builds a fresh deterministic castle in-place without title/lineage/loading screens. Player death in AI mode reports `done=true` and waits for the next `RESET` without showing game-over/lineage screens. Phase 6 has not been started.
+
+### Files changed
+
+- `RogueCastle/src/RL/RLReset.cs` (new)
+  - `GetInitialSeed()` uses the CLI seed if present, else valid `RL_SEED`, else `0`.
+  - `StartFreshRun(int seed)` stops tweens, clears physics objects, ensures screen-manager content/player, removes old screens, reclaims old-run objects, recreates fixed Knight/Dagger `PlayerStats` (health/mana 100, no traits/gear, tutorial complete), resets the persistent `PlayerObj`, re-seeds `CDGMath` before `PlayerStats` and again immediately before `LevelBuilder2.CreateLevel(null, Game.Area1List)`, resets the fixed AI clock, logs the layout hash, attaches the player/map, adds the new `ProceduralLevelScreen`, and flushes FNA3D deferred disposals in no-render mode via `SetRenderTarget(null); Present()`.
+- `RogueCastle/src/RL/RLStartup.cs`
+  - Added `ApplyRunSeed(int seed)` for runtime resets.
+  - `StartCastleRun()` delegates to `RLReset.StartFreshRun(...)` when `RL_AI=1`; normal non-AI path unchanged.
+- `RogueCastle/src/RL/RLBridge.cs`
+  - `Configure` forces direct-castle flags (`LOAD_SPLASH_SCREEN=false`, `LOAD_TITLE_SCREEN=false`, `RUN_TESTROOM=false`, `RUN_TUTORIAL=false`, `DISABLE_SAVING=true`) in AI mode so RESET/startup never touch save files or menu screens.
+  - `RESET <seed>` now executes `RLReset.StartFreshRun(seed)` and returns a fresh-run observation after one update.
+  - Observation `done` is `true` while the player is killed (`player.IsKilled`), otherwise `false`.
+- `RogueCastle/src/Game.cs`
+  - Added `RLResetClock()` to reset the fixed timestep accumulator/TotalGameTime for deterministic episodes.
+  - AI mode builds the first fresh run synchronously before consuming the first bridge command (works with or without `--start-castle`).
+- `RogueCastle/src/Game Objects/Player/PlayerObj.cs`
+  - Added `ResetForRLRun()`: stops any active external logic set, calls `Reset()`, clears timers/effects/dash/attack/flight/spell state, unlocks controls, and restores full health/mana.
+- `RogueCastle/src/Screens/Base Objects/RCScreenManager.cs`
+  - Added `RLPrepareForReset()` (loads screen-manager content/player if needed) and `RLResetScreens()` (removes overlays top-down so their `OnExit` can still access the old level, disposes the level last, and reinitializes cached screens if a cached overlay was active).
+- `RogueCastle/src/Screens/ProceduralLevelScreen.cs`
+  - `RunGameOver()` returns immediately in AI mode so death does not open `GameOverScreen`.
+- `rl/reset_test.py` (new, executable)
+  - Verifies same-seed determinism across two resets with a fixed 30-step action sequence, then loops resets with random actions, validates responses, and optionally logs game RSS (`--pid`, `--rss-warmup`).
+- `rl/death_test.py` (new, executable)
+  - Drives a deterministic random-action traversal until death, verifies `done=true` persists, health is 0, and `RESET` revives into a fresh live run.
+
+### Verification performed
+
+Build:
+
+```bash
+dotnet build -c Debug /mnt/developmentSSD/projects/RogueLegacy1/RogueLegacy.sln
+```
+
+Result: build succeeded with 0 errors and 1 pre-existing warning (`RogueCastle/LocaleBuilder.cs(24,31): warning CS0414`).
+
+200-reset stress run (current implementation):
+
+```bash
+RL_AI=1 RL_PORT=5600 RL_NO_RENDER=1 RL_FRAME_SKIP=4 \
+  mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle &
+python3 rl/reset_test.py --port 5600 --resets 200 --steps 60 --pid <game_pid>
+```
+
+Result:
+
+- Same-seed determinism: 31 reset+action samples identical (`seed=12345`, final obs `[383.333923, 620.99115, 100]`).
+- 200 resets + 12,000 random steps completed in `51.34s`; average reset `0.1757s`, max `0.2353s`; exit status 0; no crashes or exceptions.
+- RSS after warmup: `349248 KB` at reset 20 → `351400 KB` at reset 200 (`+2152 KB` over 180 resets, ~12 KB/reset; stable plateau after initial Mono/allocator warmup).
+- Same seed produced the same layout hash every time (`12345` → `115 rooms, hash D72DF534`; `54321` → `119 rooms, hash A4AAE404`; several other seeds also deterministic).
+
+Overlay-reset check:
+
+- Walked left out of the starting room to open `SkillScreen`, then sent `RESET 12345` twice while the overlay was active. Both resets returned `[8.333349, 620, 100]` with `locked=true`; logs showed clean `Disposing Skill Screen` / `Disposing SkillUnlock Screen` and reinitialized cached screens; exit status 0.
+
+Death handling check:
+
+```bash
+python3 rl/death_test.py --port 5596 --max-steps 1200
+```
+
+Result: player died deterministically at step 648 (`obs=[6402.48633, 480.994354, 0]`, `done=true`), `done=true` persisted for subsequent steps, no game-over screen appeared, and `RESET 12345` returned `[8.333349, 620, 100]` with `done=false`; exit status 0.
+
+Regression checks:
+
+- No-render smoke performance after restoring `SuppressDraw` + manual FNA3D flush: `200 steps in 0.295s = 677.52 steps/s (frame_skip=4, 2710.09 updates/s)`.
+- `rl/input_test.py` still passed right movement, jump (min y delta `-369.99`), attack (`logic=True, attack=True`), and clean `CLOSE`; exit status 0.
+- AI mode without `--start-castle` using `RL_SEED=12345`: created `115 rooms, hash D72DF534`; `RESET 54321` created `119 rooms, hash A4AAE404`; clean exit status 0.
+- Normal mode without `RL_AI`: stayed alive until timeout (exit 124), no bridge/AI log lines.
+
+### Notes
+
+- `ProceduralLevelScreen` creates several GPU render targets/border textures per run. In `RL_NO_RENDER=1` mode `SuppressDraw` skips FNA present, which otherwise defers FNA3D resource disposal and looks like a memory leak; `RLReset.StartFreshRun` now forces a present after rebuilding so memory stays flat.
+- Some seeds (e.g. `14345`) trigger the existing `LevelBuilder2` retry warnings (`Ran out of available rooms to make`, `Could not find suitable boss room`) and still deterministically produce a valid smaller layout (`112 rooms, hash 49FAAAE2`). These are pre-existing generation messages, not crashes.
+- The starting-room interior intro still locks controls for ~1 second (about 15 noop steps at `RL_FRAME_SKIP=4`) and auto-walks right before agent actions take effect. Please ask if you want later phases to skip this intro on reset.
+
 ## 2026-12-18 18:34:27 EET
 
 Branch: `rl-env`  
