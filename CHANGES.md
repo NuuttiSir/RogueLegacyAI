@@ -1,5 +1,40 @@
 # Changes
 
+## 2026-12-18 19:57:00 EET
+
+Branch: `rl-env`  
+Commit: `f19f82d` — `Add optional live reward ledger for manual play`
+
+### Summary
+
+Side quest: added an opt-in live reward ledger file for manual play. Set `RL_REWARD_LOG=<path>` (or `RL_REWARD_LOG=1` for `rewards.log`) when launching the game normally (`RL_AI` not required) and reward events are appended as readable lines with delta, running run total, and details. Without the env var, behavior is unchanged.
+
+### Files changed
+
+- `RogueCastle/src/RL/RLRewardLog.cs` (new)
+  - Opens the ledger in append mode with `FileShare.ReadWrite` and `AutoFlush`, so `tail -f <path>` works while playing.
+  - Writes session header/footer, run-start separators, and aligned event lines for damage dealt, damage taken, gold collected, room entered, and death using `RLRewardConfig` weights.
+  - Logs the current run total (reset at each run start); handles missing directories and `~/...` paths; I/O failures disable logging without crashing the game.
+- `RogueCastle/src/RL/RLEvents.cs`
+  - Event hooks now feed `RLRewardLog` when enabled, even with `RL_AI` unset; AI reward accumulation remains gated to AI mode.
+  - Manual mode tracks first-room baseline and resets run state for a new run after death.
+- `RogueCastle/src/Game.cs`
+  - Initializes `RLRewardLog` at startup and closes/flushed the ledger in `OnExiting`.
+
+### Verification performed
+
+- Build succeeded with 0 errors (pre-existing `LocaleBuilder` warning).
+- Normal mode with `RL_REWARD_LOG=/tmp/rl_side_manual.log` (no `RL_AI`):
+  - Game log: `[RL] Reward ledger: /tmp/rl_side_manual.log`.
+  - Ledger recorded session header, `--- run started ... at Start [NONE] @ 0,0 ---` as the baseline (no room reward), and clean close footer.
+- AI mode with `RL_REWARD_LOG=/tmp/rl_side_ai.log` plus `rl/reward_test.py --port 5665`: all reward checks passed, and the ledger recorded lines such as:
+  - `ROOM ENTERED +1.000 total: +1.000 CastleEntrance [CASTLE] @ 2640,0`
+  - `DAMAGE DEALT +0.250 total: +2.270 25 HP dealt`
+  - `GOLD COLLECTED +0.010 total: +1.860 10 gold`
+  - `DAMAGE TAKEN -0.400 total: +1.600 20 HP taken`
+  - `DEATH -10.000 total: -9.630 run ended`
+- `rl/reward_test.py` without `RL_REWARD_LOG`: all checks still passed, no ledger output.
+
 ## 2026-12-18 19:51:48 EET
 
 Branch: `rl-env`  
