@@ -128,6 +128,15 @@ namespace RogueCastle
                 "returned to " + DescribeRoom(room));
         }
 
+        public static void RecordRoomLoop(RoomObj room, int priorVisits)
+        {
+            if (Enabled == false || room == null || priorVisits <= 0)
+                return;
+            LogEvent("ROOM LOOP", -(priorVisits * RLRewardConfig.RoomRevisitPenalty),
+                "revisited " + DescribeRoom(room) + " (visit " +
+                (priorVisits + 1).ToString(CultureInfo.InvariantCulture) + ")");
+        }
+
         public static void RecordDeath()
         {
             if (Enabled == false)

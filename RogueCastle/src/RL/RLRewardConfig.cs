@@ -19,6 +19,10 @@ namespace RogueCastle
         // Returning to the first castle room (where the last boss door is): -CastleEntranceRevisitPenalty.
         public static float CastleEntranceRevisitPenalty = 100.0f;
 
+        // Re-entering any other already-visited room: -RoomRevisitPenalty per previous visit
+        // (1st revisit -10, 2nd -20, ... so repeated room looping escalates).
+        public static float RoomRevisitPenalty = 10.0f;
+
         // Episode termination limits.
         public static int MaxEpisodeSteps = 5000;
         public static int StuckStepLimit = 300;
@@ -33,11 +37,12 @@ namespace RogueCastle
         public float Room;
         public float Death;
         public float Backtrack;
+        public float RoomLoop;
         public float StepPenalty;
 
         public float Total
         {
-            get { return DamageDealt + DamageTaken + Gold + Room + Death + Backtrack + StepPenalty; }
+            get { return DamageDealt + DamageTaken + Gold + Room + Death + Backtrack + RoomLoop + StepPenalty; }
         }
     }
 }
