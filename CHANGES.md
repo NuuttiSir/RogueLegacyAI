@@ -1,5 +1,91 @@
 # Changes
 
+## 2026-12-18 19:51:48 EET
+
+Branch: `rl-env`  
+Commit: `c2b3ef2` — `Add Phase 7 rewards and termination tracking`
+
+### Summary
+
+Implemented Phase 7: the bridge now computes a weighted reward per agent step and returns the total plus `info.reward_breakdown`, with `done` on player death and `truncated` on max steps or stuck play. All reward weights and termination limits live in `RLRewardConfig`. Reward events are hooked directly at gameplay methods (no polling), reset clears episode state, and normal mode without `RL_AI=1` is unchanged.
+
+Also fixed an AI-mode no-render behavior gap found while testing gold pickup: skipping `Draw` had stopped animation advancement and item-drop collection counters, which logic-dependent objects (`ItemDropObj`, traps, chests, etc.) read through `CurrentFrame`/`IsAnimating`. AI mode now advances animations only for the active room, player, projectiles, item drops, and impact effects; normal rendering still advances animations in `Draw` as before.
+
+### Files changed
+
+- `RogueCastle/src/RL/RLRewardConfig.cs` (new)
+  - Central tunables: `DamageDealtPerHp=0.01`, `DamageTakenPerHp=0.02`, `GoldPerUnit=0.001`, `RoomEnteredReward=1.0`, `DeathPenalty=10.0`, `StepPenalty=0.001`, `MaxEpisodeSteps=5000`, `StuckStepLimit=300`, `StuckPositionEpsilon=1.0`.
+  - `RLRewardBreakdown` struct exposes components and `Total`.
+- `RogueCastle/src/RL/RLEvents.cs` (new)
+  - Accumulates per-step damage dealt/taken, gold, room changes, death, and event count; records last player position to count stuck steps (no movement > epsilon and no events); latches death once per episode and truncation until reset; `ConsumeStep` applies weights and resets per-step accumulators.
+- `RogueCastle/src/RL/RLBridge.cs`
+  - Enables AI manual animation updates; marks STEP observations as counted and RESET observations as uncounted; emits top-level `reward`, `done`, `truncated` and `info.episode_step`, `info.stuck_steps`, `info.reward_breakdown` (`damage_dealt`, `damage_taken`, `gold`, `room`, `death`, `step_penalty`).
+- `RogueCastle/src/RL/RLReset.cs`
+  - Calls `RLEvents.ResetEpisode()` at the start of a fresh run.
+- `RogueCastle/src/Game Objects/Player/PlayerObj.cs`
+  - Records actual `CurrentHealth` loss as damage taken in `HitPlayer`; records death in `Kill`.
+- `RogueCastle/src/Game Objects/EnemyObjs/EnemyObj.cs`
+  - Records actual health loss in `HitEnemy` for player hits and in `CollisionResponse` for player-owned projectile hits.
+- `RogueCastle/src/Game Objects/ItemDropObj.cs`
+  - Records gold collected with the final gold amount after bonuses; in AI manual-animation mode the collection counter advances from Update instead of Draw.
+- `RogueCastle/src/Screens/ProceduralLevelScreen.cs`
+  - Records room transitions after `CurrentRoom` is updated; advances item-drop collection counters after physics update; advances active animations at end of Update in AI mode.
+- `DS2DEngine/src/GameObjs/GameObj.cs`, `SpriteObj.cs`, `ObjContainer.cs`
+  - Added RL-only `RLAdvanceAnimation` mirroring the animation block in `Draw` (containers recurse into drawn children); Draw's own animation block is gated off when manual animation updates are enabled; monotonic `RLAnimationFrame` guards one advance per frame under fixed timestep.
+- `RogueCastle/src/Game Objects/RoomObjs/RoomObj.cs`
+  - Added RL room animation traversal over `GameObjList`, `BorderList`, `EnemyList`, `TempEnemyList`, and `DoorList`.
+- `RogueCastle/src/Managers/ItemDropManager.cs`, `ProjectileManager.cs`, `ImpactEffectPool.cs`
+  - Added RL animation/counter advancement for active item drops, projectiles, and impact effects (including finished-effect cleanup without Draw).
+- `rl/reward_test.py` (new, executable)
+  - Tests reset zeroing, per-step penalty and total/breakdown equality on every response, +/- scaling of all reward components, stuck truncation and latching, room entries, gold, damage dealt/taken, death one-shot penalty, max-step truncation at 5000, and reset clearing.
+
+### Verification performed
+
+Build:
+
+```bash
+dotnet build -c Debug /mnt/developmentSSD/projects/RogueLegacy1/RogueLegacy.sln
+```
+
+Result: build succeeded with 0 errors (1 pre-existing `LocaleBuilder.SPACE_SEPARATOR` `CS0414` warning on full compile).
+
+Phase 7 reward/termination test:
+
+```bash
+RL_AI=1 RL_PORT=5658 RL_NO_RENDER=1 RL_FRAME_SKIP=4 \
+  mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle &
+python3 rl/reward_test.py --port 5658
+```
+
+Result (exit `0`):
+
+- `stuck: OK truncated at episode_step=378 (stuck_steps=300, latched, cleared by RESET)`
+- Room entries: `step=93 room=1.0000 reward=0.999000`, `step=190 room=1.0000 reward=0.999000` (includes `-0.001` step penalty)
+- `damage_dealt: step=221 reward=0.2500` (25 HP * `0.01`)
+- `gold: step=229 reward=0.0100` (10 gold * `0.001`)
+- `damage_taken: step=234 reward=-0.4000` (-20 HP * `0.02`)
+- `death: step=662 episode_step=679 breakdown={damage_dealt: 0, damage_taken: -0.399999976, gold: 0, room: 0, death: -10, step_penalty: -0.001}`
+- Death latch: `done=true` persisted, death reward was not repeated on following steps, and `RESET 12345` cleared death state.
+- `max-step: OK truncated at episode_step=5000 (latched, cleared by RESET)` while `stuck_steps < 300`.
+- `all reward/termination checks passed (obs_len=133)`; clean server close.
+
+Regression and stress checks (final code):
+
+- `rl/obs_test.py --drive-steps 80`: observation test OK, clean close.
+- `rl/input_test.py`: warmup ready after 17 steps; right `delta=0.4798`, jump `delta=-1.0305`, attack started over 60 steps; clean close.
+- `rl/death_test.py`: died deterministically at step 662 with `done=true`, persistence OK, reset-after-death OK, clean close.
+- `rl/reset_test.py --resets 200 --steps 30 --pid <game_pid>`: determinism OK (31 samples identical, `obs_len=133`); `stress OK: 200 resets, 6000 random steps, obs_len=133, done_steps=0, elapsed=42.82s, avg_reset=0.1719s max_reset=0.2062s`; RSS baseline at reset 20 `351516 KB` to `354636 KB` at reset 200 (`+3120 KB`).
+- `rl/smoke_test.py --steps 400 --frame-skip 4 --warmup-ready`: `400 steps in 0.612s = 653.26 steps/s (frame_skip=4, 2613.06 updates/s)`.
+- Normal mode without `RL_AI`: `timeout 8 mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle` remained running until timeout (exit `124`), loaded level layout hash `D72DF534`, printed no bridge/AI-mode lines.
+
+### Notes
+
+- `STEP` observations are counted steps and include `-0.001`; `RESET` responses report zero reward/breakdown with `episode_step=0`, `stuck_steps=0`, and `truncated=false`.
+- `info.step` remains the bridge lifetime step counter; `info.episode_step` resets each episode.
+- First room entry after reset is baselined for room reward (no +1.0); subsequent room transitions award `+1.0`.
+- Stuck truncation uses unchanged position (>1.0 world unit considered movement) and no reward/room/death events; movement or any event resets stuck progress.
+- Killing the enemy also verified gold pickup with collection delay advancing in no-render mode (`gold=0.01` for a 10-gold coin drop).
+
 ## 2026-12-18 19:14:22 EET
 
 Branch: `rl-env`  
