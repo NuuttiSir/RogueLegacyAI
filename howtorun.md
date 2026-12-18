@@ -113,6 +113,27 @@ cd /mnt/developmentSSD/projects/RogueLegacy1
 rl/.venv/bin/python rl/train.py --vary-seeds
 ```
 
+Add an entropy bonus to keep exploration from collapsing into a repeatable twitch loop:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --vary-seeds --ent-coef 0.005 --run-name training_v2
+```
+
+Recommended retrain after an anti-loop reward change: use varied seeds and a small entropy bonus, and evaluate on multiple seeds instead of only the single seed-0 training return:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py \
+  --vary-seeds \
+  --ent-coef 0.005 \
+  --n-envs 8 \
+  --total-timesteps 500000 \
+  --checkpoint-freq 10000 \
+  --run-name training_v2 \
+  --no-watch
+```
+
 Start from the hub instead of auto-walking right through the two intro rooms:
 
 ```bash
@@ -162,7 +183,7 @@ When resuming, `--total-timesteps` means **additional** timesteps to train (the 
 - `--seed 0` with fixed seed mode (every env and every episode uses seed 0)
 - `--guide-right-rooms 2` (auto-walk straight right through the two intro rooms)
 - `--frame-skip 4` (each agent step = 4 fixed 1/60 s updates)
-- `--n-steps 512`, `--batch-size 256`, `--n-epochs 5`, `--learning-rate 3e-4`
+- `--n-steps 512`, `--batch-size 256`, `--n-epochs 5`, `--learning-rate 3e-4`, `--ent-coef 0.0`
 - `--reward-mode full`
 - `--watch` enabled by default, rendering env rank 0
 - `--imgui` disabled by default (pass `--imgui` to enable; `--no-imgui` is accepted for explicitness)

@@ -8,13 +8,16 @@ Start the game with RL_AI=1 RL_NO_RENDER=1 (and a matching RL_PORT) first:
 
 The script verifies:
   - RESET response has zero reward/breakdown, episode_step=0, truncated=false.
-  - Every counted step has -0.01 step penalty (offset by +0.005 when moving horizontally) and reward == sum(breakdown).
-  - Stuck truncation after 300 unchanged, eventless steps applies -30 stuck penalty once, latching until RESET.
+  - Every counted step has -0.01 step penalty; +0.005 progress is paid only for
+    new furthest-right progress in the current room (not pacing/oscillation).
+  - Stuck truncation after 300 steps with no new forward progress or events applies -30 stuck penalty once, latching until RESET.
+  - Moving left or returning to previously covered x pays zero progress and does not reset stuck_steps.
   - Room entry +5.0, damage dealt +0.01/HP, gold +0.01/gold, damage taken
     -0.05/HP fire at the right time on a deterministic seed=14345 run.
   - Death -10.0 fires once on the death step, done=true persists, and RESET
     clears the episode/death state.
-  - Max-step truncation at episode_step=5000 with truncated latched until RESET.
+  - Back-and-forth oscillation over covered ground does not pay progress or reset
+    stuck_steps; it truncates via stuck_steps=300 with the -30 stuck penalty.
 """
 
 import argparse
@@ -234,6 +237,29 @@ def test_stuck_truncation(bridge, obs_len):
     if not moved:
         raise RuntimeError("moving right did not reset stuck_steps to 0")
 
+    # RL: moving back and returning without reaching a new furthest-right point
+    # must not pay progress reward or reset the stuck timer.
+    before_oscillation = msg["obs"][0]
+    for i in range(5):
+        msg = bridge.step(1)
+        info, breakdown = check_message(msg, f"osc left {i}", obs_len, counted_step=True)
+        if breakdown["progress"] != 0:
+            raise RuntimeError(
+                f"osc left {i}: moving left awarded progress {breakdown['progress']}"
+            )
+    for i in range(3):
+        msg = bridge.step(2)
+        info, breakdown = check_message(msg, f"osc right {i}", obs_len, counted_step=True)
+        if msg["obs"][0] >= before_oscillation:
+            raise RuntimeError(
+                f"osc right {i}: test overshot previous furthest x "
+                f"({msg['obs'][0]} >= {before_oscillation})"
+            )
+        if breakdown["progress"] != 0:
+            raise RuntimeError(
+                f"osc right {i}: revisiting x awarded progress {breakdown['progress']}"
+            )
+
     truncated_at = None
     for i in range(400):
         msg = bridge.step(0)
@@ -451,48 +477,56 @@ def test_death_reward(bridge, obs_len):
     return obs_len
 
 
-def test_max_step_truncation(bridge, obs_len):
+def test_oscillation_loop_truncation(bridge, obs_len):
     _, obs_len = reset_and_check(bridge, 12345, obs_len)
+    wait_controllable(bridge, obs_len)
     truncated_at = None
     last_msg = None
-    for k in range(5200):
+    for k in range(1000):
         action = 2 if (k % 4) < 2 else 1
         msg = bridge.step(action)
         last_msg = msg
-        label = f"max-step {k} action={action}"
+        label = f"oscillation {k} action={action}"
         info, breakdown = check_message(msg, label, obs_len, counted_step=True)
         if msg["done"]:
-            raise RuntimeError(f"{label}: player died before max-step truncation")
+            raise RuntimeError(f"{label}: player died during oscillation")
         if msg["truncated"]:
-            if info["episode_step"] != 5000:
+            if info["episode_step"] >= 1000:
                 raise RuntimeError(
-                    f"{label}: truncated at episode_step={info['episode_step']} instead of 5000"
+                    f"{label}: oscillation survived to episode_step={info['episode_step']}"
                 )
-            if info["stuck_steps"] >= 300:
+            if info["stuck_steps"] != 300:
                 raise RuntimeError(
-                    f"{label}: max-step test unexpectedly hit stuck truncation: {info['stuck_steps']}"
+                    f"{label}: oscillation truncated at stuck_steps={info['stuck_steps']} instead of 300"
                 )
-            if breakdown["death"] != 0:
-                raise RuntimeError(f"{label}: unexpected death reward at max-step: {breakdown}")
+            if breakdown["death"] != 0 or breakdown["room"] != 0:
+                raise RuntimeError(f"{label}: unexpected event at loop truncation: {breakdown}")
+            if abs(breakdown["stuck"] + 30.0) > TOL:
+                raise RuntimeError(f"{label}: loop stuck penalty {breakdown['stuck']} != -30.0")
             truncated_at = info["episode_step"]
             break
     if truncated_at is None:
         raise RuntimeError(
-            f"episode did not truncate within 5200 steps (last episode_step="
-            f"{last_msg['info']['episode_step'] if last_msg else None})"
+            "oscillation loop did not truncate within 1000 steps "
+            f"(stuck_steps={last_msg['info'].get('stuck_steps') if last_msg else None})"
         )
 
-    msg = bridge.step(0)
-    info, _ = check_message(msg, "max-step latch", obs_len, counted_step=True)
-    if not msg["truncated"] or info["episode_step"] != 5001 or msg["done"]:
+    msg = bridge.step(1)
+    info, breakdown = check_message(msg, "oscillation latch", obs_len, counted_step=True)
+    if not msg["truncated"] or msg["done"]:
         raise RuntimeError(
-            f"max-step truncation did not latch cleanly: truncated={msg['truncated']} info={info}"
+            f"loop truncation did not latch cleanly: truncated={msg['truncated']} info={info}"
         )
+    if abs(breakdown["stuck"]) > 1e-9:
+        raise RuntimeError(f"loop stuck penalty applied more than once: {breakdown}")
 
     msg, _ = reset_and_check(bridge, 12345, obs_len)
     if msg["truncated"] or msg["done"]:
-        raise RuntimeError("RESET did not clear max-step truncation")
-    print("max-step: OK truncated at episode_step=5000 (latched, cleared by RESET)")
+        raise RuntimeError("RESET did not clear loop truncation")
+    print(
+        f"oscillation loop: OK truncated at episode_step={truncated_at} "
+        "(stuck_steps=300, latched, cleared by RESET)"
+    )
     return obs_len
 
 
@@ -511,7 +545,7 @@ def main():
         obs_len = test_stuck_truncation(bridge, obs_len)
         obs_len = test_room_and_combat_rewards(bridge, obs_len)
         obs_len = test_death_reward(bridge, obs_len)
-        obs_len = test_max_step_truncation(bridge, obs_len)
+        obs_len = test_oscillation_loop_truncation(bridge, obs_len)
         print(f"all reward/termination checks passed (obs_len={obs_len})")
         bridge.close()
         print("server closed connection cleanly")

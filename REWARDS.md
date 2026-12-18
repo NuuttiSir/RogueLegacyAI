@@ -13,9 +13,9 @@ The total reward for each agent `STEP` is the sum of every component below and i
 | `death` | **Loss** | **-10.0**, once per episode | Player dies. Episode terminates with `done=true`; the death penalty is latched and not repeated on later steps. |
 | `backtrack` | **Loss** | **-100.0 per revisit** | Re-entering the first castle room containing the last-boss door (`CastleEntranceRoomObj` / `CastleEntrance`) after it has already been visited in the episode. Each revisit fires again. |
 | `room_loop` | **Loss** | **-10.0 × previous visits** to that room | Re-entering any other previously visited rewardable room: 1st revisit -10, 2nd revisit -20, 3rd -30, etc. (room visit counts reset each episode). |
-| `progress` | **Reward** | **+0.005 per counted step with horizontal movement** | Player moves horizontally by more than `0.25` world units on that counted step (jumping in place does not count). Offsets half the step penalty for active movement. |
+| `progress` | **Reward** | **+0.005 per new furthest-right step in the current room** | Fires only when the living player advances more than `0.25` world units past the furthest-right `X` already reached in the current room. Moving left, pacing, and left/right oscillation over covered ground give zero progress and do not reset `stuck_steps`. Tracks reset when entering a different room. |
 | `step_penalty` | **Loss** | **-0.01 per agent STEP** | Every counted `STEP` observation (not `RESET` observations). |
-| `stuck` | **Loss** | **-30.0 once per episode** | Applied when `stuck_steps` reaches `300` and the episode is truncated for standing still. Latched once per episode. |
+| `stuck` | **Loss** | **-30.0 once per episode** | Applied when `stuck_steps` reaches `300` without new forward progress or reward events (standing still or looping over covered ground); truncates the episode. Latched once per episode. |
 
 ## Total formula
 
@@ -38,16 +38,15 @@ reward =
 | Setting | Value | Meaning |
 |---|---:|---|
 | `MaxEpisodeSteps` | `5000` | `truncated=true` when `episode_step >= 5000` |
-| `StuckStepLimit` | `300` | `truncated=true` after 300 consecutive counted steps with no meaningful movement and no reward events; applies one-time `stuck=-30.0` |
-| `StuckPositionEpsilon` | `1.0` world unit | Player movement must exceed this distance to reset stuck progress |
+| `StuckStepLimit` | `300` | `truncated=true` after 300 consecutive counted steps with no new forward progress (new furthest-right advance in the room) and no reward events; applies one-time `stuck=-30.0` |
 | `done` | player death | `done=true` when the player dies |
 
-Stuck truncation applies `-30.0` once (`info.reward_breakdown.stuck`) in addition to accumulated step penalties/progress rewards; max-step truncation has no extra terminal penalty. Both latch until `RESET`.
+Stuck truncation applies `-30.0` once (`info.reward_breakdown.stuck`) in addition to accumulated step penalties/progress rewards; max-step truncation has no extra terminal penalty. Both latch until `RESET`. In `stuck_steps`, only new forward progress (new room-level furthest-right `X` beyond `ProgressPositionEpsilon`) or a reward event resets the counter; pacing or oscillating in place never does.
 
 ## Where to see them live
 
 - **JSON protocol:** `info.reward_breakdown` on every response (`reset` response has all zeros).
-- **Dear ImGui reward window:** enabled by default during training/evaluation; disable with `--no-imgui`.
+- **Dear ImGui reward window:** opt-in via `--imgui` during training/evaluation (off by default; `--no-imgui` is accepted).
 - **Manual play ledger file:** `RL_REWARD_LOG=/tmp/rewards.log` when launching the game manually.
 - **TensorBoard scalar curves:** `rollout/ep_rew_mean`, `rollout/ep_len_mean`, plus component totals in recorded episodes.
 
@@ -64,10 +63,9 @@ DeathPenalty              = 10.0f;   // death loss
 CastleEntranceRevisitPenalty = 100.0f; // backtrack loss
 RoomRevisitPenalty        = 10.0f;   // base room-loop loss (multiplied by previous visits)
 StepPenalty               = 0.01f;   // per-step loss
-ProgressRewardPerStep     = 0.005f;  // reward for horizontal movement on counted step
-ProgressPositionEpsilon   = 0.25f;   // horizontal movement threshold (world units)
+ProgressRewardPerStep     = 0.005f;  // reward for new furthest-right progress in the room
+ProgressPositionEpsilon   = 0.25f;   // minimum new furthest-right gain (world units)
 StuckPenalty              = 30.0f;   // one-time penalty when stuck truncation triggers
 MaxEpisodeSteps           = 5000;
 StuckStepLimit            = 300;
-StuckPositionEpsilon      = 1.0f;
 ```

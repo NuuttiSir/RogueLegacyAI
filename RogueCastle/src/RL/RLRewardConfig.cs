@@ -15,7 +15,7 @@ namespace RogueCastle
         public static float DeathPenalty = 10.0f;
         // Per agent STEP: -StepPenalty.
         public static float StepPenalty = 0.01f;
-        // Small reward when the player actually moves horizontally on a counted step.
+        // Small reward when the player reaches a new furthest-right position in the current room.
         public static float ProgressRewardPerStep = 0.005f;
         public static float ProgressPositionEpsilon = 0.25f;
         // One-time extra loss when StuckStepLimit truncates the episode.
@@ -31,7 +31,6 @@ namespace RogueCastle
         // Episode termination limits.
         public static int MaxEpisodeSteps = 5000;
         public static int StuckStepLimit = 300;
-        public static float StuckPositionEpsilon = 1.0f;
     }
 
     public struct RLRewardBreakdown

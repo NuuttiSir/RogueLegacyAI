@@ -280,6 +280,8 @@ def parse_args(argv=None):
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--n-epochs", type=int, default=5)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--ent-coef", type=float, default=0.0,
+                        help="PPO entropy bonus coefficient (default 0.0; e.g. 0.01 to discourage premature action collapse)")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--watch-after", action="store_true",
                         help="after training, watch the final model play in real time")
@@ -321,6 +323,8 @@ def main(argv=None) -> int:
         raise SystemExit("--watch-after-max-steps must be >= 0")
     if args.checkpoint_freq <= 0:
         raise SystemExit("--checkpoint-freq must be > 0")
+    if args.ent_coef < 0:
+        raise SystemExit("--ent-coef must be >= 0")
     if args.watch and not (0 <= args.watch_rank < args.n_envs):
         raise SystemExit("--watch-rank must be in [0, --n-envs)")
     if args.watch and not os.environ.get("DISPLAY"):
@@ -339,6 +343,7 @@ def main(argv=None) -> int:
         f"[train] n_envs={args.n_envs} total_timesteps={args.total_timesteps} "
         f"checkpoint_freq={args.checkpoint_freq} frame_skip={args.frame_skip} "
         f"reward_mode={args.reward_mode} seed={args.seed} "
+        f"ent_coef={args.ent_coef} "
         f"seed_mode={'varied' if args.vary_seeds else 'fixed'} "
         f"guide_right_rooms={args.guide_right_rooms} "
         f"watch={args.watch_rank if args.watch else 'off'}"
@@ -380,6 +385,7 @@ def main(argv=None) -> int:
                 device=args.device,
                 tensorboard_log=str(log_dir),
             )
+            model.ent_coef = float(args.ent_coef)
         else:
             model = PPO(
                 "MlpPolicy",
@@ -392,6 +398,7 @@ def main(argv=None) -> int:
                 batch_size=args.batch_size,
                 n_epochs=args.n_epochs,
                 learning_rate=args.learning_rate,
+                ent_coef=args.ent_coef,
             )
 
         model.learn(

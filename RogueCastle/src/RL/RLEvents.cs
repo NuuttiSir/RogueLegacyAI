@@ -16,14 +16,17 @@ namespace RogueCastle
         private static bool m_stepPlayerDied;
         private static int m_stepEventCount;
 
-        private static bool m_hasLastPosition;
-        private static float m_lastPlayerX;
-        private static float m_lastPlayerY;
         private static int m_episodeSteps;
         private static int m_stuckSteps;
         private static bool m_truncated;
         private static bool m_stuckPenaltyPaid;
         private static bool m_episodeDied;
+
+        private static bool m_hasProgressRoom;
+        private static string m_progressRoomName;
+        private static int m_progressRoomX;
+        private static int m_progressRoomY;
+        private static float m_progressMaxX;
 
         private static bool m_hasLastRoom;
         private static string m_lastRoomName;
@@ -50,14 +53,16 @@ namespace RogueCastle
         public static void ResetEpisode()
         {
             ResetStep();
-            m_hasLastPosition = false;
-            m_lastPlayerX = 0f;
-            m_lastPlayerY = 0f;
             m_episodeSteps = 0;
             m_stuckSteps = 0;
             m_truncated = false;
             m_stuckPenaltyPaid = false;
             m_episodeDied = false;
+            m_hasProgressRoom = false;
+            m_progressRoomName = null;
+            m_progressRoomX = 0;
+            m_progressRoomY = 0;
+            m_progressMaxX = 0f;
             m_hasLastRoom = false;
             m_lastRoomName = null;
             m_lastRoomX = 0;
@@ -251,32 +256,35 @@ namespace RogueCastle
             if (countedStep)
             {
                 m_episodeSteps++;
-                bool moved = false;
-                bool horizontalProgress = false;
+                bool madeProgress = false;
                 if (player != null)
                 {
-                    if (m_hasLastPosition == false)
+                    // RL: reward only new rightward progress within the current room.
+                    // Backtracking, pacing, and left/right oscillation net zero progress.
+                    bool roomChanged = m_hasProgressRoom == false
+                        || m_lastRoomName != m_progressRoomName
+                        || m_lastRoomX != m_progressRoomX
+                        || m_lastRoomY != m_progressRoomY;
+                    if (roomChanged)
                     {
-                        m_hasLastPosition = true;
-                        m_lastPlayerX = player.X;
-                        m_lastPlayerY = player.Y;
-                        moved = true;
+                        m_hasProgressRoom = true;
+                        m_progressRoomName = m_lastRoomName;
+                        m_progressRoomX = m_lastRoomX;
+                        m_progressRoomY = m_lastRoomY;
+                        m_progressMaxX = player.X;
                     }
-                    else
+                    if (player.IsKilled == false
+                        && player.X > m_progressMaxX + RLRewardConfig.ProgressPositionEpsilon)
                     {
-                        float dx = player.X - m_lastPlayerX;
-                        float dy = player.Y - m_lastPlayerY;
-                        m_lastPlayerX = player.X;
-                        m_lastPlayerY = player.Y;
-                        float epsilon = RLRewardConfig.StuckPositionEpsilon;
-                        moved = (dx * dx + dy * dy) > (epsilon * epsilon);
-                        horizontalProgress = Math.Abs(dx) > RLRewardConfig.ProgressPositionEpsilon;
-                    }
-                    if (horizontalProgress && player.IsKilled == false)
+                        m_progressMaxX = player.X;
                         breakdown.Progress = RLRewardConfig.ProgressRewardPerStep;
+                        madeProgress = true;
+                    }
                 }
 
-                if (moved || m_stepEventCount > 0)
+                // RL: a meaningful new-room/combat event or new forward progress resets stuck.
+                // Twitching over already-covered ground does not reset the stuck timer.
+                if (madeProgress || m_stepEventCount > 0)
                     m_stuckSteps = 0;
                 else
                     m_stuckSteps++;
@@ -297,16 +305,6 @@ namespace RogueCastle
             {
                 m_stuckSteps = 0;
                 m_truncated = false;
-                if (player != null)
-                {
-                    m_hasLastPosition = true;
-                    m_lastPlayerX = player.X;
-                    m_lastPlayerY = player.Y;
-                }
-                else
-                {
-                    m_hasLastPosition = false;
-                }
             }
 
             truncated = m_truncated;
