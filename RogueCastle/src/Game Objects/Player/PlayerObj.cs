@@ -2566,6 +2566,58 @@ namespace RogueCastle
             //Game.PlayerStats.XP = 0;
         }
 
+        // RL: clean transient combat/movement state for a fresh AI run.
+        public void ResetForRLRun()
+        {
+            if (m_externalLS != null && m_externalLS.IsActive)
+                m_externalLS.Stop();
+            Reset();
+            m_lockControls = false;
+            m_dropThroughGroundTimer = 0;
+            m_blockInvincibleCounter = 0;
+            m_attackCounter = 0;
+            m_attackNumber = 0;
+            m_isJumping = false;
+            m_doubleJumpCount = 0;
+            m_airDashCount = 0;
+            m_dashCounter = 0;
+            m_dashCooldownCounter = 0;
+            m_swearBubbleCounter = 0;
+            if (m_swearBubble != null)
+                m_swearBubble.Visible = false;
+            if (m_translocatorSprite != null)
+                m_translocatorSprite.Visible = false;
+            m_lastTouchedTeleporter = null;
+            m_assassinSmokeTimer = 0.5f;
+            m_assassinSpecialActive = false;
+            m_assassinDrainCounter = 0;
+            m_timeStopCast = false;
+            m_timeStopDrainCounter = 0;
+            m_megaDamageShieldCast = false;
+            m_damageShieldCast = false;
+            m_damageShieldDrainCounter = 0;
+            m_tanookiDrainCounter = 0;
+            m_dragonManaRechargeCounter = 0;
+            m_lightOn = false;
+            m_lightDrainCounter = 0;
+            m_ninjaTeleportDelay = 0;
+            m_spellCastDelay = 0;
+            m_rapidSpellCastDelay = 0;
+            m_collidingLeft = false;
+            m_collidingRight = false;
+            m_collidingLeftOnly = false;
+            m_collidingRightOnly = false;
+            m_blockManaDrain = 0;
+            m_numSequentialAttacks = 0;
+            m_attacksNeededForMana = 0;
+            m_previousIsTouchingGround = false;
+            m_ambilevousTimer = 0.5f;
+            m_wizardSparkleCounter = 0.2f;
+            m_flipTween = null;
+            CurrentHealth = MaxHealth;
+            CurrentMana = MaxMana;
+        }
+
         public void StopDash()
         {
             m_dashCounter = 0;

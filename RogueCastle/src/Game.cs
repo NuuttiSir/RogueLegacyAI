@@ -644,8 +644,27 @@ namespace RogueCastle
         /// 
         public int graphicsToggle = 0;
 
+        // RL: reset fixed timestep accumulator for deterministic episode restarts.
+        public void RLResetClock()
+        {
+            m_rlFixedTotalTicks = 0;
+            TotalGameTime = 0f;
+        }
+
         protected override void Update(GameTime gameTime)
         {
+            // RL: initialize the first AI run synchronously before waiting for a command.
+            if (RLBridge.AIEnabled && m_gameLoaded == false)
+            {
+                m_gameLoaded = true;
+                if (LevelEV.DELETE_SAVEFILE == true)
+                {
+                    SaveManager.ClearAllFileTypes(true);
+                    SaveManager.ClearAllFileTypes(false);
+                }
+                RLStartup.StartCastleRun();
+            }
+
             // RL: lockstep TCP control and observations in AI mode.
             if (RLBridge.AIEnabled && RLBridge.BeginFrame(this) == false)
                 return;

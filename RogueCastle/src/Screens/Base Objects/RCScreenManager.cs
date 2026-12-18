@@ -239,6 +239,45 @@ namespace RogueCastle
             }
         }
 
+        // RL: ensure screen manager content and persistent player exist without a loading screen.
+        public void RLPrepareForReset()
+        {
+            if (IsContentLoaded == false)
+                LoadContent();
+            LoadPlayer();
+        }
+
+        // RL: remove and dispose all active screens before a synchronous AI run reset.
+        public void RLResetScreens()
+        {
+            Screen[] screens = GetScreens();
+            bool disposedCachedScreen = false;
+            // Remove topmost overlays first so their OnExit can still query the level screen.
+            for (int i = screens.Length - 1; i >= 0; i--)
+            {
+                Screen screen = screens[i];
+                if (screen == null)
+                    continue;
+                if (screen == m_gameOverScreen || screen == m_traitScreen || screen == m_enchantressScreen ||
+                    screen == m_blacksmithScreen || screen == m_getItemScreen || screen == m_dialogueScreen ||
+                    screen == m_mapScreen || screen == m_pauseScreen || screen == m_optionsScreen ||
+                    screen == m_profileCardScreen || screen == m_creditsScreen || screen == m_skillUnlockScreen ||
+                    screen == m_diaryEntryScreen || screen == m_deathDefyScreen || screen == m_flashbackScreen ||
+                    screen == m_textScreen || screen == m_gameOverBossScreen || screen == m_profileSelectScreen)
+                {
+                    disposedCachedScreen = true;
+                }
+                RemoveScreen(screen, true);
+            }
+            m_isTransitioning = false;
+            if (disposedCachedScreen)
+            {
+                InitializeScreens();
+                LoadContent();
+                PerformCleanUp();
+            }
+        }
+
         public void DisplayScreen(int screenType, bool pauseOtherScreens, List<object> objList = null)
         {
             LoadPlayer();

@@ -89,6 +89,15 @@ namespace RogueCastle
             Console.WriteLine("[RL] Applying level seed: " + Seed.ToString(CultureInfo.InvariantCulture));
         }
 
+        // RL: set and apply the seed for a synchronous RESET/fresh AI run.
+        public static void ApplyRunSeed(int seed)
+        {
+            HasSeed = true;
+            Seed = seed;
+            CDGMath.SetSeed(seed);
+            Console.WriteLine("[RL] Applying level seed: " + Seed.ToString(CultureInfo.InvariantCulture));
+        }
+
         public static void LogLevelLayout(ProceduralLevelScreen level)
         {
             if (HasSeed == false || level == null || level.RoomList == null)
@@ -146,6 +155,13 @@ namespace RogueCastle
 
         public static void StartCastleRun()
         {
+            // RL: AI mode uses the deterministic synchronous reset path.
+            if (RLBridge.AIEnabled)
+            {
+                RLReset.StartFreshRun(RLReset.GetInitialSeed());
+                return;
+            }
+
             SkillSystem.ResetAllTraits();
             Game.PlayerStats.Dispose();
             Game.PlayerStats = new PlayerStats();

@@ -2494,6 +2494,10 @@ namespace RogueCastle
 
         public void RunGameOver()
         {
+            // RL: AI mode reports death via done and waits for RESET instead of game-over screens.
+            if (RLBridge.AIEnabled)
+                return;
+
             m_player.Opacity = 1;
             m_killedEnemyObjList.Clear();
             List<Vector2> enemiesKilledInRun = Game.PlayerStats.EnemiesKilledInRun;

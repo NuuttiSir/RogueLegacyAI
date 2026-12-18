@@ -104,6 +104,13 @@ namespace RogueCastle
                     game.graphics.SynchronizeWithVerticalRetrace = false;
             }
 
+            // RL: AI mode always loads rooms directly and never touches save files.
+            LevelEV.LOAD_SPLASH_SCREEN = false;
+            LevelEV.LOAD_TITLE_SCREEN = false;
+            LevelEV.RUN_TESTROOM = false;
+            LevelEV.RUN_TUTORIAL = false;
+            LevelEV.DISABLE_SAVING = true;
+
             m_frameSkip = GetFrameSkip();
             string noRenderValue = Environment.GetEnvironmentVariable("RL_NO_RENDER");
             m_noRender = noRenderValue != null && noRenderValue.Trim() == "1";
@@ -193,8 +200,10 @@ namespace RogueCastle
                     m_resetSeed = command.Value;
                     m_currentAction = 0;
                     ResetInputState();
+                    Console.WriteLine("[RL] RESET " + command.Value.ToString(CultureInfo.InvariantCulture) + " received; resetting run.");
+                    RLReset.StartFreshRun(command.Value);
                     m_framesRemaining = 1;
-                    Console.WriteLine("[RL] RESET " + command.Value.ToString(CultureInfo.InvariantCulture) + " received (reset logic deferred to Phase 5).");
+                    Console.WriteLine("[RL] RESET " + command.Value.ToString(CultureInfo.InvariantCulture) + " complete.");
                     break;
                 case CommandType.Close:
                     Console.WriteLine("[RL] CLOSE received; exiting game.");
@@ -358,6 +367,8 @@ namespace RogueCastle
                 health = player.CurrentHealth;
             }
 
+            bool done = player != null && player.IsKilled;
+
             StringBuilder builder = new StringBuilder(128);
             builder.Append("{\"obs\":[");
             AppendFloat(builder, playerX);
@@ -365,7 +376,9 @@ namespace RogueCastle
             AppendFloat(builder, playerY);
             builder.Append(',');
             AppendFloat(builder, health);
-            builder.Append("],\"reward\":0.0,\"done\":false,\"truncated\":false,\"info\":{\"step\":");
+            builder.Append("],\"reward\":0.0,\"done\":");
+            builder.Append(done ? "true" : "false");
+            builder.Append(",\"truncated\":false,\"info\":{\"step\":");
             builder.Append(m_stepCount.ToString(CultureInfo.InvariantCulture));
             builder.Append(",\"action\":");
             builder.Append(m_currentAction.ToString(CultureInfo.InvariantCulture));
