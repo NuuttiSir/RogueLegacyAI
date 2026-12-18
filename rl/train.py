@@ -300,10 +300,10 @@ def parse_args(argv=None):
     parser.add_argument("--watch-realtime", action="store_true",
                         help="pace the watched env to real time (much slower training)")
     parser.add_argument("--imgui", dest="imgui", action="store_true",
-                        help="show live Dear ImGui reward window (default: on when DISPLAY is set)")
+                        help="show live Dear ImGui reward window (disabled by default)")
     parser.add_argument("--no-imgui", dest="imgui", action="store_false",
                         help="disable the Dear ImGui reward window")
-    parser.set_defaults(watch=True, imgui=True)
+    parser.set_defaults(watch=True, imgui=False)
     return parser.parse_args(argv)
 
 

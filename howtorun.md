@@ -16,7 +16,7 @@ dotnet build -c Debug RogueLegacy.sln
 rl/.venv/bin/python rl/train.py
 ```
 
-With the current defaults this launches 4 parallel game instances, shows **one rendered game window** (the rest run in the background/no-render), uses fixed seed `0` for every env and episode, auto-walks straight right through the first two intro rooms, trains for `20,000` timesteps, saves checkpoints every `10,000` steps, and writes TensorBoard logs. A **Dear ImGui reward window** also opens showing the live reward breakdown (disable with `--no-imgui`).
+With the current defaults this launches 4 parallel game instances, shows **one rendered game window** (the rest run in the background/no-render), uses fixed seed `0` for every env and episode, auto-walks straight right through the first two intro rooms, trains for `20,000` timesteps, saves checkpoints every `10,000` steps, and writes TensorBoard logs. Add `--imgui` to show the **Dear ImGui reward window** with live reward breakdown.
 
 For the full table of rewards/losses and their values see [`REWARDS.md`](REWARDS.md).
 
@@ -165,7 +165,7 @@ When resuming, `--total-timesteps` means **additional** timesteps to train (the 
 - `--n-steps 512`, `--batch-size 256`, `--n-epochs 5`, `--learning-rate 3e-4`
 - `--reward-mode full`
 - `--watch` enabled by default, rendering env rank 0
-- `--imgui` enabled by default (live Dear ImGui reward breakdown window)
+- `--imgui` disabled by default (pass `--imgui` to enable; `--no-imgui` is accepted for explicitness)
 
 ## View reward curves in TensorBoard
 
@@ -201,7 +201,7 @@ rl/.venv/bin/python rl/watch_latest.py --episodes 2 --seed 0
 rl/.venv/bin/python rl/watch_latest.py --max-steps 500
 ```
 
-Watching/evaluation opens the live Dear ImGui rewards window alongside the game by default. Add `--no-imgui` to disable it.
+Watching/evaluation can show the live Dear ImGui rewards window alongside the game: add `--imgui` to enable it (it is off by default; `--no-imgui` is accepted).
 
 Rendered evaluation of the latest checkpoint (real-time speed):
 
