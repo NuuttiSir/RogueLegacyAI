@@ -1,5 +1,25 @@
 # Changes
 
+## 2026-12-19 01:18:50 EET
+
+Branch: `rl-env`  
+Commit: `5e4ec56` — `Add playback speed multiplier for rendered evaluation`
+
+### Summary
+
+Reverted the headless evaluation change and instead added a rendered playback speed option:
+- `evaluate.py --speed 2` plays the visible game at 2× real-time; `--speed 0.5` slow-motion; default `1.0`.
+- `watch_latest.py --speed` forwards the same option.
+- `RogueLegacyEnv` passes `RL_REAL_TIME_SPEED` to the game process; C# `WaitRealTimeFrame` scales its 60 updates/s target by that factor (`60 * speed`).
+- This speeds up both the visible gameplay and the auto-walk intro guide.
+
+### Verification performed
+
+- C# build succeeded with 0 errors (pre-existing `LocaleBuilder` warning).
+- With `--guide-right-rooms 0 --max-steps 30 --episodes 1 --same-seed` on `training_final.zip`:
+  - `--speed 1`: episode elapsed **2.02s**, return `-0.185`
+  - `--speed 2`: episode elapsed **1.02s**, return `-0.185` (identical result, 2× faster playback)
+
 ## 2026-12-19 01:10:14 EET
 
 Branch: `rl-env`  
