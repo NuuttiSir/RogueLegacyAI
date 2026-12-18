@@ -125,6 +125,23 @@ namespace RogueCastle
         private LogicSet m_standingAttack3LogicSet;
         private LogicSet m_airAttackLS;
 
+        // RL: expose whether an action logic set is currently playing (used for observations/tests).
+        public bool IsLogicSetActive
+        {
+            get { return m_currentLogicSet != null && m_currentLogicSet.IsActive; }
+        }
+
+        // RL: expose whether the player is currently in an attack animation.
+        public bool IsAttacking
+        {
+            get
+            {
+                return m_currentLogicSet != null
+                    && (m_currentLogicSet == m_standingAttack3LogicSet || m_currentLogicSet == m_airAttackLS)
+                    && m_currentLogicSet.IsActive;
+            }
+        }
+
         private bool m_lockControls;
         private InputMap m_debugInputMap;
 

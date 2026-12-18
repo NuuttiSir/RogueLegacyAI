@@ -9,6 +9,10 @@ namespace InputSystem
 {
     public class InputMap
     {
+        // RL: pluggable input override used by the RL bridge (AI mode) instead of hardware input.
+        public static Func<int, bool> RLInputPressedOverride;
+        public static Func<int, bool> RLInputJustPressedOverride;
+
         private PlayerIndex m_playerIndex;
         private List<Keys> m_keyList;
         private List<Buttons> m_buttonList;
@@ -78,6 +82,10 @@ namespace InputSystem
 
         public bool JustPressed(int id)
         {
+            // RL: AI mode supplies logical action edges instead of keyboard/gamepad.
+            if (RLInputJustPressedOverride != null)
+                return RLInputJustPressedOverride(id);
+
             //if (InputManager.GetPadType(m_playerIndex) == PadTypes.GamePad)
             if (id < m_buttonList.Count)
             {
@@ -123,6 +131,10 @@ namespace InputSystem
 
         public bool Pressed(int id)
         {
+            // RL: AI mode supplies logical action held state instead of keyboard/gamepad.
+            if (RLInputPressedOverride != null)
+                return RLInputPressedOverride(id);
+
             //if (InputManager.GetPadType(m_playerIndex) == PadTypes.GamePad)
             if (id < m_buttonList.Count)
             {

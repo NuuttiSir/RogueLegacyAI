@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using InputSystem;
 
 namespace RogueCastle
 {
@@ -27,6 +28,18 @@ namespace RogueCastle
         private const int DefaultPort = 5555;
         private const int DefaultTimeoutMs = 30000;
 
+        // RL: logical input buttons encoded as a bitmask.
+        private const int ButtonLeft = 1 << 0;
+        private const int ButtonRight = 1 << 1;
+        private const int ButtonJump = 1 << 2;
+        private const int ButtonAttack = 1 << 3;
+        private const int ButtonBlock = 1 << 4;
+        private const int ButtonDashLeft = 1 << 5;
+        private const int ButtonDashRight = 1 << 6;
+        private const int ButtonUp = 1 << 7;
+        private const int ButtonDown = 1 << 8;
+        private const int ButtonSpell = 1 << 9;
+
         private static bool m_initialized;
         private static bool m_aiEnabled;
         private static bool m_closed;
@@ -38,6 +51,9 @@ namespace RogueCastle
         private static Command m_pendingCommand;
         private static bool m_hasPendingCommand;
         private static int m_currentAction;
+        private static int m_currentButtons;
+        private static int m_previousButtons;
+        private static int m_justPressedButtons;
         private static int m_stepCount;
         private static int m_resetSeed;
 
@@ -62,6 +78,11 @@ namespace RogueCastle
             m_aiEnabled = aiValue != null && aiValue.Trim() == "1";
             if (m_aiEnabled == false)
                 return;
+
+            // RL: route logical action queries through the action mask.
+            InputMap.RLInputPressedOverride = IsInputPressed;
+            InputMap.RLInputJustPressedOverride = IsInputJustPressed;
+            ResetInputState();
 
             int port = GetPort();
             try
@@ -113,21 +134,25 @@ namespace RogueCastle
             {
                 case CommandType.Step:
                     m_currentAction = command.Value;
+                    UpdateInputState();
                     break;
                 case CommandType.Reset:
                     m_resetSeed = command.Value;
                     m_currentAction = 0;
+                    ResetInputState();
                     Console.WriteLine("[RL] RESET " + command.Value.ToString(CultureInfo.InvariantCulture) + " received (reset logic deferred to Phase 5).");
                     break;
                 case CommandType.Close:
                     Console.WriteLine("[RL] CLOSE received; exiting game.");
                     m_closed = true;
+                    ResetInputState();
                     Shutdown();
                     if (game != null)
                         game.Exit();
                     return false;
                 default:
                     m_currentAction = 0;
+                    UpdateInputState();
                     break;
             }
 
@@ -281,8 +306,97 @@ namespace RogueCastle
             builder.Append(m_stepCount.ToString(CultureInfo.InvariantCulture));
             builder.Append(",\"action\":");
             builder.Append(m_currentAction.ToString(CultureInfo.InvariantCulture));
+            builder.Append(",\"logic\":");
+            builder.Append(player != null && player.IsLogicSetActive ? "true" : "false");
+            builder.Append(",\"attack\":");
+            builder.Append(player != null && player.IsAttacking ? "true" : "false");
+            builder.Append(",\"locked\":");
+            builder.Append(player != null && player.ControlsLocked ? "true" : "false");
             builder.Append("}}");
             return builder.ToString();
+        }
+
+        // RL: map a discrete action id to held logical buttons.
+        private static int ActionToButtons(int action)
+        {
+            switch (action)
+            {
+                case 0: return 0; // noop
+                case 1: return ButtonLeft;
+                case 2: return ButtonRight;
+                case 3: return ButtonJump;
+                case 4: return ButtonAttack;
+                case 5: return ButtonLeft | ButtonJump;
+                case 6: return ButtonRight | ButtonJump;
+                case 7: return ButtonLeft | ButtonAttack;
+                case 8: return ButtonRight | ButtonAttack;
+                case 9: return ButtonDown | ButtonAttack;
+                case 10: return ButtonDashRight;
+                case 11: return ButtonSpell;
+                default: return 0;
+            }
+        }
+
+        // RL: update held state and derive a one-frame edge mask for newly pressed buttons.
+        private static void UpdateInputState()
+        {
+            int buttons = ActionToButtons(m_currentAction);
+            m_previousButtons = m_currentButtons;
+            m_currentButtons = buttons;
+            m_justPressedButtons = m_currentButtons & ~m_previousButtons;
+        }
+
+        private static void ResetInputState()
+        {
+            m_currentButtons = 0;
+            m_previousButtons = 0;
+            m_justPressedButtons = 0;
+        }
+
+        private static int InputButtonForId(int id)
+        {
+            switch (id)
+            {
+                case InputMapType.PLAYER_LEFT1:
+                case InputMapType.PLAYER_LEFT2:
+                    return ButtonLeft;
+                case InputMapType.PLAYER_RIGHT1:
+                case InputMapType.PLAYER_RIGHT2:
+                    return ButtonRight;
+                case InputMapType.PLAYER_JUMP1:
+                case InputMapType.PLAYER_JUMP2:
+                    return ButtonJump;
+                case InputMapType.PLAYER_ATTACK:
+                    return ButtonAttack;
+                case InputMapType.PLAYER_BLOCK:
+                    return ButtonBlock;
+                case InputMapType.PLAYER_DASHLEFT:
+                    return ButtonDashLeft;
+                case InputMapType.PLAYER_DASHRIGHT:
+                    return ButtonDashRight;
+                case InputMapType.PLAYER_UP1:
+                case InputMapType.PLAYER_UP2:
+                    return ButtonUp;
+                case InputMapType.PLAYER_DOWN1:
+                case InputMapType.PLAYER_DOWN2:
+                    return ButtonDown;
+                case InputMapType.PLAYER_SPELL1:
+                    return ButtonSpell;
+                default:
+                    return 0;
+            }
+        }
+
+        private static bool IsInputPressed(int id)
+        {
+            int button = InputButtonForId(id);
+            return button != 0 && (m_currentButtons & button) != 0;
+        }
+
+        private static bool IsInputJustPressed(int id)
+        {
+            int button = InputButtonForId(id);
+            return button != 0 && (m_justPressedButtons & button) != 0;
         }
 
         private static void AppendFloat(StringBuilder builder, float value)
