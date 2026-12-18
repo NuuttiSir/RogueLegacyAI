@@ -64,15 +64,17 @@ class RewardImGui:
         title: str = "Rogue Legacy RL Rewards",
         enabled: bool = True,
         n_envs: int = 1,
-        width: int = 480,
+        width: int = 800,
+        font_scale: float = 1.8,
     ) -> None:
         self.title = title
         self.enabled = False
         self._closed = False
         self._dpg: Any = None
         self._width = int(width)
+        self._font_scale = float(font_scale)
         self._n_envs = max(1, int(n_envs))
-        self._height = 590 + (20 * (self._n_envs - 1) if self._n_envs > 1 else 0)
+        self._height = 900 + (24 * (self._n_envs - 1) if self._n_envs > 1 else 0)
 
         if not enabled:
             self._closed = True
@@ -87,6 +89,7 @@ class RewardImGui:
 
             self._dpg = dpg
             dpg.create_context()
+            dpg.set_global_font_scale(self._font_scale)
             with dpg.window(label=title, tag="rg_main", width=self._width - 16, height=self._height - 40):
                 dpg.add_text("Starting...", tag="rg_header", color=(255, 220, 120))
                 dpg.add_separator()
