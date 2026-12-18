@@ -7,18 +7,20 @@ import argparse
 import os
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor
 
+from reward_gui import REWARD_KEYS, RewardImGui, format_events
 from rogue_env import REPO_ROOT, RogueLegacyEnv
 from reward_wrapper import REWARD_MODES, RewardModeWrapper
 
 
 class TimestepCheckpointCallback(BaseCallback):
-    """Save a model checkpoint every ``save_freq`` total environment steps."""
+    """Save periodic checkpoints and keep a best-reward model (rolling ep_rew_mean)."""
 
     def __init__(
         self,
@@ -26,6 +28,10 @@ class TimestepCheckpointCallback(BaseCallback):
         save_path: str | Path,
         name_prefix: str = "ppo_rl",
         verbose: int = 1,
+        imgui: bool = False,
+        n_envs: int = 1,
+        tracked_rank: int = 0,
+        watch: bool = False,
     ) -> None:
         super().__init__(verbose)
         self.save_freq = int(save_freq)
@@ -34,11 +40,104 @@ class TimestepCheckpointCallback(BaseCallback):
         self.save_path = Path(save_path)
         self.name_prefix = name_prefix
         self._next_save: int | None = None
+        self.best_mean_reward: float | None = None
+        self.best_timesteps: int = 0
+        self.best_model_path: Path | None = None
+        self._imgui_enabled = bool(imgui)
+        self._n_envs = max(1, int(n_envs))
+        self._tracked_rank = min(max(0, int(tracked_rank)), self._n_envs - 1)
+        self._watch = bool(watch)
+        self._reward_gui: RewardImGui | None = None
+        self._env_returns: list[float] = []
+        self._env_last_rewards: list[float] = []
+        self._env_steps: list[int] = []
+        self._env_cumulative: list[dict[str, float]] = []
+        self._tracked_events: deque[str] = deque(maxlen=6)
+        self._last_tracked_breakdown: dict[str, float] | None = None
+        self._last_tracked_action: int | str = "-"
+        self._last_tracked_seed: int | str = "-"
+        self._last_gui_render = 0.0
+        self._pending_gui_resets: set[int] = set()
 
     def _on_training_start(self) -> None:
         current = int(self.num_timesteps)
         self._next_save = ((current // self.save_freq) + 1) * self.save_freq
         self.save_path.mkdir(parents=True, exist_ok=True)
+        self._env_returns = [0.0] * self._n_envs
+        self._env_last_rewards = [0.0] * self._n_envs
+        self._env_steps = [0] * self._n_envs
+        self._env_cumulative = [{key: 0.0 for key in REWARD_KEYS} for _ in range(self._n_envs)]
+        self._tracked_events = deque(maxlen=6)
+        self._last_tracked_breakdown = None
+        self._pending_gui_resets = set()
+        self._reward_gui = RewardImGui(
+            title="Rogue Legacy Training Rewards",
+            enabled=self._imgui_enabled,
+            n_envs=self._n_envs,
+        )
+        if self._reward_gui.enabled:
+            self._render_training_gui(force=True)
+
+    def close_reward_gui(self) -> None:
+        if self._reward_gui is not None:
+            self._reward_gui.close()
+            self._reward_gui = None
+
+    def _render_training_gui(self, force: bool = False) -> None:
+        if self._reward_gui is None or not self._reward_gui.enabled:
+            return
+        now = time.monotonic()
+        if not force and now - self._last_gui_render < 0.05:
+            return
+        self._last_gui_render = now
+        r = self._tracked_rank
+        env_rows = []
+        for i in range(self._n_envs):
+            env_rows.append(
+                f"env {i}: return {self._env_returns[i]:+8.3f}  "
+                f"last {self._env_last_rewards[i]:+7.3f}  step {self._env_steps[i]}"
+            )
+        try:
+            step = int(self.locals.get("infos", [{}])[r].get("episode_step", self._env_steps[r]))
+        except Exception:
+            step = self._env_steps[r]
+        header = (
+            f"TRAINING — {int(self.num_timesteps)} steps — "
+            f"{'watching' if self._watch else 'tracking'} env {r}"
+        )
+        status = "watch window active" if self._watch else "no render window"
+        self._reward_gui.update(
+            header=header,
+            episode_return=self._env_returns[r],
+            last_reward=self._env_last_rewards[r],
+            step=step,
+            action=self._last_tracked_action,
+            seed=self._last_tracked_seed,
+            cumulative=self._env_cumulative[r],
+            last_breakdown=self._last_tracked_breakdown,
+            env_rows=env_rows,
+            events=list(self._tracked_events),
+            status=status,
+        )
+        self._reward_gui.render()
+
+    def _update_best_model(self) -> None:
+        buffer = getattr(self.model, "ep_info_buffer", None)
+        if not buffer:
+            return
+        mean_reward = float(sum(float(ep["r"]) for ep in buffer) / len(buffer))
+        if self.best_mean_reward is not None and mean_reward <= self.best_mean_reward + 1e-9:
+            return
+        self.best_mean_reward = mean_reward
+        self.best_timesteps = int(self.num_timesteps)
+        path = self.save_path / f"{self.name_prefix}_best"
+        self.model.save(str(path))
+        self.best_model_path = Path(str(path) + ".zip").resolve()
+        if self.verbose >= 1:
+            print(
+                f"[train] new best model saved: {self.best_model_path} "
+                f"(mean_ep_reward={mean_reward:.3f}, timesteps={self.best_timesteps})"
+            )
 
     def _on_step(self) -> bool:
         if self._next_save is None:
@@ -51,7 +150,61 @@ class TimestepCheckpointCallback(BaseCallback):
                 print(f"[train] checkpoint saved: {path}.zip (timesteps={int(self.num_timesteps)})")
             while self._next_save <= int(self.num_timesteps):
                 self._next_save += self.save_freq
+
+        if self._reward_gui is not None and self._reward_gui.enabled:
+            self._update_training_gui_state()
+            self._render_training_gui()
         return True
+
+    def _update_training_gui_state(self) -> None:
+        infos = self.locals.get("infos") or []
+        rewards = self.locals.get("rewards")
+        dones = self.locals.get("dones")
+        if rewards is None or not infos:
+            return
+        n = min(len(infos), self._n_envs, len(rewards))
+        for idx in self._pending_gui_resets:
+            if idx < self._n_envs:
+                self._env_returns[idx] = 0.0
+                self._env_last_rewards[idx] = 0.0
+                self._env_steps[idx] = 0
+                self._env_cumulative[idx] = {key: 0.0 for key in REWARD_KEYS}
+        self._pending_gui_resets.clear()
+        for i in range(n):
+            reward = float(rewards[i])
+            info = infos[i] if isinstance(infos[i], dict) else {}
+            breakdown = info.get("reward_breakdown")
+            if isinstance(breakdown, dict):
+                for key in REWARD_KEYS:
+                    self._env_cumulative[i][key] += float(breakdown.get(key, 0.0))
+            self._env_returns[i] += reward
+            self._env_last_rewards[i] = reward
+            step_val = info.get("episode_step")
+            if isinstance(step_val, int):
+                self._env_steps[i] = step_val
+            else:
+                self._env_steps[i] += 1
+
+            if i == self._tracked_rank:
+                self._last_tracked_breakdown = dict(breakdown) if isinstance(breakdown, dict) else None
+                self._last_tracked_action = info.get("action", "-")
+                self._last_tracked_seed = info.get("game_seed", "-")
+                if isinstance(breakdown, dict):
+                    event_text = format_events(breakdown)
+                    if event_text:
+                        self._tracked_events.append(
+                            f"step {step_val}: {event_text}  => {reward:+.3f}"
+                        )
+
+            if dones is not None and bool(dones[i]):
+                self._pending_gui_resets.add(i)
+
+    def _on_rollout_end(self) -> None:
+        self._update_best_model()
+
+    def _on_training_end(self) -> None:
+        self._update_best_model()
+        self.close_reward_gui()
 
 
 def make_env(rank: int, base_seed: int, frame_skip: int, game_log_dir: str | None,
@@ -130,8 +283,12 @@ def parse_args(argv=None):
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--watch-after", action="store_true",
                         help="after training, watch the final model play in real time")
+    parser.add_argument("--watch-after-best", action="store_true",
+                        help="after training, watch the best-reward model (highest rolling mean episode reward) instead of final; implies --watch-after")
     parser.add_argument("--watch-after-episodes", type=int, default=1,
                         help="number of rendered real-time episodes to watch after training")
+    parser.add_argument("--watch-after-max-steps", type=int, default=0,
+                        help="optional per-episode step cap for --watch-after/--watch-after-best")
     parser.add_argument("--game-log-dir", default=None,
                         help="optional directory for per-env game stdout/stderr logs")
     parser.add_argument("--watch", dest="watch", action="store_true",
@@ -142,7 +299,11 @@ def parse_args(argv=None):
                         help="which env rank to render when --watch is on (default: 0)")
     parser.add_argument("--watch-realtime", action="store_true",
                         help="pace the watched env to real time (much slower training)")
-    parser.set_defaults(watch=True)
+    parser.add_argument("--imgui", dest="imgui", action="store_true",
+                        help="show live Dear ImGui reward window (default: on when DISPLAY is set)")
+    parser.add_argument("--no-imgui", dest="imgui", action="store_false",
+                        help="disable the Dear ImGui reward window")
+    parser.set_defaults(watch=True, imgui=True)
     return parser.parse_args(argv)
 
 
@@ -154,8 +315,10 @@ def main(argv=None) -> int:
         raise SystemExit("--total-timesteps must be >= 0")
     if args.guide_right_rooms < 0:
         raise SystemExit("--guide-right-rooms must be >= 0")
-    if args.watch_after and args.watch_after_episodes < 1:
+    if (args.watch_after or args.watch_after_best) and args.watch_after_episodes < 1:
         raise SystemExit("--watch-after-episodes must be >= 1")
+    if args.watch_after_max_steps < 0:
+        raise SystemExit("--watch-after-max-steps must be >= 0")
     if args.checkpoint_freq <= 0:
         raise SystemExit("--checkpoint-freq must be > 0")
     if args.watch and not (0 <= args.watch_rank < args.n_envs):
@@ -193,6 +356,10 @@ def main(argv=None) -> int:
         save_freq=args.checkpoint_freq,
         save_path=checkpoint_dir,
         name_prefix=args.run_name,
+        imgui=args.imgui,
+        n_envs=args.n_envs,
+        tracked_rank=args.watch_rank if args.watch else 0,
+        watch=args.watch,
     )
 
     started = time.perf_counter()
@@ -245,6 +412,7 @@ def main(argv=None) -> int:
                 vec_env.close()
             except Exception as exc:
                 print(f"[train] warning: error while closing envs: {exc}", file=sys.stderr)
+        callback.close_reward_gui()
 
     # Save the latest trained model even if interrupted or a game worker failed.
     saved_final_zip = None
@@ -258,18 +426,34 @@ def main(argv=None) -> int:
             print(f"[train] failed to save final model: {exc}", file=sys.stderr)
             return 1
 
+    if callback.best_model_path is not None:
+        print(
+            f"[train] best model: {callback.best_model_path} "
+            f"(mean_ep_reward={callback.best_mean_reward:.3f}, timesteps={callback.best_timesteps})"
+        )
+
     elapsed = time.perf_counter() - started
     print(f"[train] done in {elapsed:.2f}s")
 
-    if args.watch_after and exit_code == 0 and saved_final_zip is not None:
-        import evaluate
+    want_watch = args.watch_after or args.watch_after_best
+    watch_zip = saved_final_zip
+    watch_label = "final"
+    if args.watch_after_best:
+        if callback.best_model_path is not None and callback.best_model_path.is_file():
+            watch_zip = callback.best_model_path
+            watch_label = "best-reward"
+        else:
+            print("[train] no best model checkpoint was saved; falling back to final model")
+
+    if want_watch and exit_code == 0 and watch_zip is not None:
+        import subprocess
 
         print(
-            f"[train] watching final model in real time "
-            f"({args.watch_after_episodes} episode(s)): {saved_final_zip}"
+            f"[train] watching {watch_label} model in real time "
+            f"({args.watch_after_episodes} episode(s)): {watch_zip}"
         )
         watch_args = [
-            "--model", str(saved_final_zip),
+            "--model", str(watch_zip),
             "--episodes", str(args.watch_after_episodes),
             "--seed", str(args.seed),
             "--same-seed",
@@ -277,13 +461,17 @@ def main(argv=None) -> int:
             "--guide-right-rooms", str(args.guide_right_rooms),
             "--reward-mode", args.reward_mode,
             "--device", args.device,
+            "--imgui" if args.imgui else "--no-imgui",
         ]
+        if args.watch_after_max_steps:
+            watch_args.extend(["--max-steps", str(args.watch_after_max_steps)])
+        evaluate_script = Path(__file__).resolve().with_name("evaluate.py")
         try:
-            watch_code = evaluate.main(watch_args)
+            watch_code = subprocess.call([sys.executable, str(evaluate_script), *watch_args])
         except KeyboardInterrupt:
             print("[train] watch stopped by user")
             watch_code = 0
-        if watch_code != 0:
+        if watch_code not in (0, -2, 130):
             exit_code = watch_code
 
     return exit_code

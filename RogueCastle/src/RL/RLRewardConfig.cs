@@ -9,8 +9,8 @@ namespace RogueCastle
         public static float DamageTakenPerHp = 0.02f;
         // Gold collected: +GoldPerUnit per gold.
         public static float GoldPerUnit = 0.001f;
-        // Entering a different room: +RoomEnteredReward.
-        public static float RoomEnteredReward = 1.0f;
+        // Entering a new (never-visited-this-episode) room: +RoomEnteredReward.
+        public static float RoomEnteredReward = 5.0f;
         // Player death: -DeathPenalty (latch once per episode).
         public static float DeathPenalty = 10.0f;
         // Per agent STEP: -StepPenalty.

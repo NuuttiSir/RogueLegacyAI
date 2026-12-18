@@ -10,7 +10,7 @@ The script verifies:
   - RESET response has zero reward/breakdown, episode_step=0, truncated=false.
   - Every counted step has -0.001 step penalty and reward == sum(breakdown).
   - Stuck truncation after 300 unchanged, eventless steps, latching until RESET.
-  - Room entry +1.0, damage dealt +0.01/HP, gold +0.001/gold, damage taken
+  - Room entry +5.0, damage dealt +0.01/HP, gold +0.001/gold, damage taken
     -0.02/HP fire at the right time on a deterministic seed=14345 run.
   - Death -10.0 fires once on the death step, done=true persists, and RESET
     clears the episode/death state.
@@ -168,7 +168,7 @@ def check_message(msg, label, obs_len, counted_step=True):
         ("damage_dealt", 0.01, label),
         ("damage_taken", -0.02, label),
         ("gold", 0.001, label),
-        ("room", 1.0, label),
+        ("room", 5.0, label),
         ("backtrack", -100.0, label),
         ("room_loop", -10.0, label),
     )
@@ -289,8 +289,8 @@ def test_room_and_combat_rewards(bridge, obs_len):
         label = f"room route {i} action={action}"
         info, breakdown = check_message(msg, label, obs_len, counted_step=True)
         if breakdown["room"] > 0:
-            if abs(breakdown["room"] - 1.0) > TOL:
-                raise RuntimeError(f"{label}: room reward {breakdown['room']} != 1.0")
+            if abs(breakdown["room"] - 5.0) > TOL:
+                raise RuntimeError(f"{label}: room reward {breakdown['room']} != 5.0")
             room_entries.append((info["episode_step"], breakdown["room"], msg["reward"]))
             print(
                 f"room entry #{len(room_entries)}: step={info['episode_step']} "

@@ -16,7 +16,9 @@ dotnet build -c Debug RogueLegacy.sln
 rl/.venv/bin/python rl/train.py
 ```
 
-With the current defaults this launches 4 parallel game instances, shows **one rendered game window** (the rest run in the background/no-render), uses fixed seed `0` for every env and episode, auto-walks straight right through the first two intro rooms, trains for `20,000` timesteps, saves checkpoints every `10,000` steps, and writes TensorBoard logs.
+With the current defaults this launches 4 parallel game instances, shows **one rendered game window** (the rest run in the background/no-render), uses fixed seed `0` for every env and episode, auto-walks straight right through the first two intro rooms, trains for `20,000` timesteps, saves checkpoints every `10,000` steps, and writes TensorBoard logs. A **Dear ImGui reward window** also opens showing the live reward breakdown (disable with `--no-imgui`).
+
+For the full table of rewards/losses and their values see [`REWARDS.md`](REWARDS.md).
 
 Default outputs:
 - TensorBoard events: `rl/runs/<run-name>_<number>/`
@@ -42,6 +44,23 @@ rl/.venv/bin/python rl/train.py --watch-after
 ```
 
 (Use `--watch-after-episodes 3` for more episodes; this runs at real-time speed, so it blocks until the watch finishes or you Ctrl+C it.)
+
+Watch the **best-reward model** (highest rolling mean episode reward) after training instead of the final model:
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --watch-after-best
+```
+
+The best model is saved automatically during training as `rl/checkpoints/<run-name>_best.zip` (overwritten whenever a new best rolling `rollout/ep_rew_mean` is reached). Options:
+
+```bash
+# watch best model for 2 episodes, max 500 agent steps each
+rl/.venv/bin/python rl/train.py \
+  --watch-after-best \
+  --watch-after-episodes 2 \
+  --watch-after-max-steps 500
+```
 
 Resume from the latest checkpoint:
 
@@ -146,6 +165,7 @@ When resuming, `--total-timesteps` means **additional** timesteps to train (the 
 - `--n-steps 512`, `--batch-size 256`, `--n-epochs 5`, `--learning-rate 3e-4`
 - `--reward-mode full`
 - `--watch` enabled by default, rendering env rank 0
+- `--imgui` enabled by default (live Dear ImGui reward breakdown window)
 
 ## View reward curves in TensorBoard
 
@@ -180,6 +200,8 @@ cd /mnt/developmentSSD/projects/RogueLegacy1
 rl/.venv/bin/python rl/watch_latest.py --episodes 2 --seed 0
 rl/.venv/bin/python rl/watch_latest.py --max-steps 500
 ```
+
+Watching/evaluation opens the live Dear ImGui rewards window alongside the game by default. Add `--no-imgui` to disable it.
 
 Rendered evaluation of the latest checkpoint (real-time speed):
 

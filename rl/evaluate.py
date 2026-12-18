@@ -7,10 +7,12 @@ import argparse
 import os
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 from stable_baselines3 import PPO
 
+from reward_gui import REWARD_KEYS, RewardImGui, format_events
 from rogue_env import REPO_ROOT, RogueLegacyEnv
 from reward_wrapper import REWARD_MODES, RewardModeWrapper
 
@@ -57,6 +59,11 @@ def parse_args(argv=None):
                         help="sample actions instead of deterministic argmax")
     parser.add_argument("--game-log", default=None,
                         help="optional file for game stdout/stderr during evaluation")
+    parser.add_argument("--imgui", dest="imgui", action="store_true",
+                        help="show live Dear ImGui reward window (default: on when DISPLAY is set)")
+    parser.add_argument("--no-imgui", dest="imgui", action="store_false",
+                        help="disable the Dear ImGui reward window")
+    parser.set_defaults(imgui=True)
     return parser.parse_args(argv)
 
 
@@ -82,6 +89,7 @@ def main(argv=None) -> int:
         log_path=args.game_log,
     )
     env = RewardModeWrapper(env, reward_mode=args.reward_mode)
+    gui = RewardImGui(title="Rogue Legacy RL Rewards", enabled=args.imgui, n_envs=1)
     try:
         if model.observation_space.shape != env.observation_space.shape:
             raise RuntimeError(
@@ -98,16 +106,62 @@ def main(argv=None) -> int:
             episode_seed = args.seed if args.same_seed else args.seed + episode
             obs, info = env.reset(seed=episode_seed)
             episode_return = 0.0
+            cumulative = {key: 0.0 for key in REWARD_KEYS}
+            recent_events: deque[str] = deque(maxlen=6)
             steps = 0
             terminated = False
             truncated = False
             started = time.perf_counter()
 
+            gui.update(
+                header=f"EVALUATION — episode {episode + 1}/{args.episodes} — {model_path.name}",
+                episode_return=episode_return,
+                last_reward=0.0,
+                step=0,
+                action="-",
+                seed=episode_seed,
+                cumulative=cumulative,
+                last_breakdown=None,
+                events=list(recent_events),
+                status="reset",
+            )
+            gui.render()
+
             while True:
                 action, _ = model.predict(obs, deterministic=not args.stochastic)
-                obs, reward, terminated, truncated, info = env.step(int(action))
-                episode_return += float(reward)
+                action_int = int(action)
+                obs, reward, terminated, truncated, info = env.step(action_int)
+                reward = float(reward)
+                episode_return += reward
                 steps += 1
+                breakdown = info.get("reward_breakdown") if isinstance(info, dict) else None
+                if isinstance(breakdown, dict):
+                    for key in REWARD_KEYS:
+                        cumulative[key] += float(breakdown.get(key, 0.0))
+                    event_text = format_events(breakdown)
+                    if event_text:
+                        recent_events.append(
+                            f"step {info.get('episode_step', steps)}: {event_text}  => {reward:+.3f}"
+                        )
+                gui_step = int(info.get("episode_step", steps)) if isinstance(info, dict) else steps
+                status = (
+                    "terminated (death)"
+                    if terminated
+                    else ("truncated" if truncated else f"running | episode return {episode_return:+.3f}")
+                )
+                gui.update(
+                    header=f"EVALUATION — episode {episode + 1}/{args.episodes} — {model_path.name}",
+                    episode_return=episode_return,
+                    last_reward=reward,
+                    step=gui_step,
+                    action=action_int,
+                    seed=episode_seed,
+                    cumulative=cumulative,
+                    last_breakdown=breakdown,
+                    events=list(recent_events),
+                    status=status,
+                )
+                gui.render()
                 if terminated or truncated:
                     break
                 if args.max_steps and steps >= args.max_steps:
@@ -124,6 +178,7 @@ def main(argv=None) -> int:
         mean_return = sum(returns) / len(returns) if returns else 0.0
         print(f"summary: episodes={len(returns)} mean_return={mean_return:.3f}")
     finally:
+        gui.close()
         env.close()
     return 0
 

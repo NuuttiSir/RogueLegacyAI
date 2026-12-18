@@ -25,6 +25,11 @@ def parse_args(argv=None):
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--stochastic", action="store_true")
     parser.add_argument("--game-log", default=None)
+    parser.add_argument("--imgui", dest="imgui", action="store_true",
+                        help="show live Dear ImGui reward window (default: on)")
+    parser.add_argument("--no-imgui", dest="imgui", action="store_false",
+                        help="disable the Dear ImGui reward window")
+    parser.set_defaults(imgui=True)
     return parser.parse_args(argv)
 
 
@@ -47,6 +52,7 @@ def main(argv=None) -> int:
         eval_args.append("--stochastic")
     if args.game_log:
         eval_args.extend(["--game-log", args.game_log])
+    eval_args.append("--imgui" if args.imgui else "--no-imgui")
     return evaluate.main(eval_args)
 
 
