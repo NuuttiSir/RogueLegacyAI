@@ -704,7 +704,8 @@ namespace RogueCastle
                         // RL: track actual damage dealt to enemies by player-owned projectiles.
                         int healthBeforeDamage = this.CurrentHealth;
                         HitEnemy(damage, impactPosition, isPlayer);
-                        if (isPlayer == false && projectile != null && projectile.Source is PlayerObj && healthBeforeDamage > this.CurrentHealth)
+                        if (isPlayer == false && projectile != null && projectile.Source is PlayerObj &&
+                            this.Type != EnemyType.Dummy && healthBeforeDamage > this.CurrentHealth)
                             RLEvents.RecordDamageDealt(healthBeforeDamage - this.CurrentHealth);
                     }
                 }
@@ -836,7 +837,7 @@ namespace RogueCastle
                     this.CurrentHealth -= damage;
                     m_levelScreen.TextManager.DisplayNumberText(damage, Color.Red, new Vector2(this.X, this.Bounds.Top));
                 }
-                if (isPlayer == true && healthBeforeDamage > this.CurrentHealth)
+                if (isPlayer == true && this.Type != EnemyType.Dummy && healthBeforeDamage > this.CurrentHealth)
                     RLEvents.RecordDamageDealt(healthBeforeDamage - this.CurrentHealth);
 
                 if (isPlayer == true) // Only perform these checks if the object hitting the enemy is the player.

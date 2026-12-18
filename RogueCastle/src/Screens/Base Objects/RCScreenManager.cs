@@ -72,6 +72,10 @@ namespace RogueCastle
 
         public void PauseGame(object sender, EventArgs e)
         {
+            // RL: AI training windows must never open the pause screen when unfocused.
+            if (RLBridge.AIEnabled)
+                return;
+
             ///Microsoft.Xna.Framework.WindowsGameForm
             //Console.WriteLine(sender is Microsoft.Xna.Framework.GameWindow);
             //Console.WriteLine(sender);

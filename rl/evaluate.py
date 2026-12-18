@@ -12,6 +12,7 @@ from pathlib import Path
 from stable_baselines3 import PPO
 
 from rogue_env import REPO_ROOT, RogueLegacyEnv
+from reward_wrapper import REWARD_MODES, RewardModeWrapper
 
 
 def resolve_model(value: str, checkpoint_dir: Path) -> Path:
@@ -42,9 +43,15 @@ def parse_args(argv=None):
                         help="directory searched by --model latest")
     parser.add_argument("--episodes", type=int, default=3)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--same-seed", action="store_true",
+                        help="use --seed for every episode instead of seed+episode")
     parser.add_argument("--max-steps", type=int, default=0,
                         help="per-episode step cap (0 = rely on env termination)")
     parser.add_argument("--frame-skip", type=int, default=4)
+    parser.add_argument("--guide-right-rooms", type=int, default=2,
+                        help="auto-walk right through N intro rooms at each reset (default: 2)")
+    parser.add_argument("--reward-mode", choices=REWARD_MODES, default="full",
+                        help="'combat' masks only the room-entry reward component")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--stochastic", action="store_true",
                         help="sample actions instead of deterministic argmax")
@@ -71,8 +78,10 @@ def main(argv=None) -> int:
         render_mode="human",
         seed=args.seed,
         frame_skip=args.frame_skip,
+        guide_right_rooms=args.guide_right_rooms,
         log_path=args.game_log,
     )
+    env = RewardModeWrapper(env, reward_mode=args.reward_mode)
     try:
         if model.observation_space.shape != env.observation_space.shape:
             raise RuntimeError(
@@ -86,7 +95,7 @@ def main(argv=None) -> int:
 
         returns = []
         for episode in range(args.episodes):
-            episode_seed = args.seed + episode
+            episode_seed = args.seed if args.same_seed else args.seed + episode
             obs, info = env.reset(seed=episode_seed)
             episode_return = 0.0
             steps = 0

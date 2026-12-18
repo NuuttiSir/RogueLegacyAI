@@ -182,7 +182,7 @@ def main():
 
             t1 = time.monotonic()
             for _ in range(args.steps):
-                action = rng.randrange(12)
+                action = rng.randrange(13)
                 msg = bridge.step(action)
                 if len(msg["obs"]) != obs_len:
                     raise RuntimeError(f"step obs length changed: {len(msg['obs'])} != {obs_len}")

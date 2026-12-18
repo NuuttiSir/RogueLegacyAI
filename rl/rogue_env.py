@@ -44,6 +44,8 @@ class RogueLegacyEnv(gym.Env):
         self,
         render_mode: str | None = None,
         seed: int = 0,
+        fixed_seed: bool = False,
+        guide_right_rooms: int = 0,
         frame_skip: int = 4,
         exe_path: str | os.PathLike[str] | None = None,
         mono_executable: str | None = None,
@@ -65,6 +67,8 @@ class RogueLegacyEnv(gym.Env):
             raise ValueError(f"unsupported render_mode {render_mode!r}; use None or 'human'")
         if frame_skip < 1:
             raise ValueError("frame_skip must be >= 1")
+        if guide_right_rooms < 0:
+            raise ValueError("guide_right_rooms must be >= 0")
         if launch_timeout <= 0 or io_timeout <= 0 or shutdown_timeout <= 0:
             raise ValueError("timeouts must be positive")
 
@@ -85,6 +89,8 @@ class RogueLegacyEnv(gym.Env):
         self._no_render = bool(no_render)
         self._real_time = bool(real_time)
         self._initial_seed = int(seed)
+        self._fixed_seed = bool(fixed_seed)
+        self._guide_right_rooms = int(guide_right_rooms)
         self._extra_env = {str(k): str(v) for k, v in (extra_env or {}).items()}
         self._game_args = [str(arg) for arg in (game_args or [])]
         self._log_path = Path(log_path).expanduser() if log_path is not None else None
@@ -110,7 +116,7 @@ class RogueLegacyEnv(gym.Env):
             raise FileNotFoundError("use_xvfb requested but xvfb-run is not installed")
         self._xvfb_run = xvfb_run if use_xvfb else None
 
-        self.action_space = spaces.Discrete(12)
+        self.action_space = spaces.Discrete(13)
         self.observation_space: spaces.Box | None = None
         self._obs_len: int | None = None
         self._proc: subprocess.Popen[bytes] | None = None
@@ -286,6 +292,55 @@ class RogueLegacyEnv(gym.Env):
             info["game_seed"] = self._last_seed
         return info
 
+    def _guide_right_if_needed(self, obs: np.ndarray, info: dict[str, Any]):
+        """Curriculum helper: walk right through the first intro rooms automatically."""
+        target = self._guide_right_rooms
+        if target <= 0:
+            return obs, info
+
+        guided = 0
+        # Wait for the starting-room intro to finish and controls to unlock.
+        while info.get("locked") is True and guided < 90:
+            msg = self._request("STEP 0")
+            obs = self._make_obs(msg)
+            info = self._info(msg)
+            guided += 1
+
+        transitions = 0
+        prev_x = float(obs[0])
+        step_index = 0
+        max_guide_steps = 1000
+        while transitions < target and guided < max_guide_steps:
+            action = 6 if (step_index % 2 == 0) else 2
+            msg = self._request(f"STEP {action}")
+            new_obs = self._make_obs(msg)
+            new_info = self._info(msg)
+            breakdown = new_info.get("reward_breakdown")
+            room_event = isinstance(breakdown, dict) and float(breakdown.get("room", 0.0)) != 0.0
+            x_wrap = prev_x > 0.5 and float(new_obs[0]) < -0.5
+            if room_event or x_wrap:
+                transitions += 1
+            prev_x = float(new_obs[0])
+            obs = new_obs
+            info = new_info
+            guided += 1
+            step_index += 1
+            if msg.get("done") or msg.get("truncated"):
+                raise RuntimeError(
+                    f"guided start terminated before reaching {target} rooms "
+                    f"(steps={guided}, transitions={transitions})"
+                )
+
+        if transitions < target:
+            raise RuntimeError(
+                f"guided start reached only {transitions}/{target} rooms "
+                f"within {guided} steps"
+            )
+        info = dict(info)
+        info["guide_steps"] = guided
+        info["guide_rooms"] = transitions
+        return obs, info
+
     def reset(
         self,
         *,
@@ -299,7 +354,9 @@ class RogueLegacyEnv(gym.Env):
             pending = self._pending_reset
             self._pending_reset = None
 
-            if seed is not None:
+            if self._fixed_seed:
+                game_seed = self._initial_seed
+            elif seed is not None:
                 game_seed = int(seed)
             elif pending is not None:
                 game_seed = pending[0]
@@ -316,7 +373,7 @@ class RogueLegacyEnv(gym.Env):
             self._last_seed = game_seed
             obs = self._make_obs(msg)
             info = self._info(msg)
-            return obs, info
+            return self._guide_right_if_needed(obs, info)
         except Exception:
             self.close()
             raise
@@ -327,7 +384,7 @@ class RogueLegacyEnv(gym.Env):
         if self.observation_space is None:
             raise RuntimeError("reset() must be called before step()")
         if not self.action_space.contains(action):
-            raise ValueError(f"invalid action {action!r}; expected 0..11")
+            raise ValueError(f"invalid action {action!r}; expected 0..12")
         action_int = int(action)
         try:
             msg = self._request(f"STEP {action_int}")

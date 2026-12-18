@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor
 
 from rogue_env import REPO_ROOT, RogueLegacyEnv
+from reward_wrapper import REWARD_MODES, RewardModeWrapper
 
 
 class TimestepCheckpointCallback(BaseCallback):
@@ -52,16 +54,25 @@ class TimestepCheckpointCallback(BaseCallback):
         return True
 
 
-def make_env(rank: int, base_seed: int, frame_skip: int, game_log_dir: str | None):
+def make_env(rank: int, base_seed: int, frame_skip: int, game_log_dir: str | None,
+             reward_mode: str = "full", watch: bool = True, watch_rank: int = 0,
+             watch_realtime: bool = False, fixed_seed: bool = True,
+             guide_right_rooms: int = 2):
     def _init():
         log_path = None
         if game_log_dir:
             log_path = Path(game_log_dir) / f"game_{rank}.log"
-        return RogueLegacyEnv(
-            seed=base_seed + rank,
+        rendered = bool(watch and rank == watch_rank)
+        env = RogueLegacyEnv(
+            seed=base_seed if fixed_seed else base_seed + rank,
+            fixed_seed=fixed_seed,
+            guide_right_rooms=guide_right_rooms,
             frame_skip=frame_skip,
             log_path=log_path,
+            no_render=not rendered,
+            real_time=watch_realtime if rendered else False,
         )
+        return RewardModeWrapper(env, reward_mode=reward_mode)
 
     return _init
 
@@ -90,9 +101,9 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n-envs", type=int, default=4,
                         help="parallel game instances (SubprocVecEnv)")
-    parser.add_argument("--total-timesteps", type=int, default=1_000_000,
+    parser.add_argument("--total-timesteps", type=int, default=20_000,
                         help="training steps (additional steps when --resume is used)")
-    parser.add_argument("--checkpoint-freq", type=int, default=100_000,
+    parser.add_argument("--checkpoint-freq", type=int, default=10_000,
                         help="save a checkpoint every N total environment steps")
     parser.add_argument("--log-dir", default=str(REPO_ROOT / "rl" / "runs"),
                         help="TensorBoard log directory")
@@ -103,14 +114,31 @@ def parse_args(argv=None):
     parser.add_argument("--resume", default=None,
                         help="checkpoint .zip to resume from, or 'latest'")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--vary-seeds", action="store_true",
+                        help="offset seeds per env and sample new seeds per episode "
+                             "(default: every env and episode uses --seed)")
     parser.add_argument("--frame-skip", type=int, default=4)
-    parser.add_argument("--n-steps", type=int, default=2048)
+    parser.add_argument("--reward-mode", choices=REWARD_MODES, default="full",
+                        help="'combat' masks only the room-entry reward component")
+    parser.add_argument("--guide-right-rooms", type=int, default=2,
+                        help="auto-walk straight right through N intro rooms at each reset "
+                             "(default: 2; use 0 to start in the hub)")
+    parser.add_argument("--n-steps", type=int, default=512)
     parser.add_argument("--batch-size", type=int, default=256)
-    parser.add_argument("--n-epochs", type=int, default=10)
+    parser.add_argument("--n-epochs", type=int, default=5)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--game-log-dir", default=None,
                         help="optional directory for per-env game stdout/stderr logs")
+    parser.add_argument("--watch", dest="watch", action="store_true",
+                        help="render one env in a visible game window while training (default: on)")
+    parser.add_argument("--no-watch", dest="watch", action="store_false",
+                        help="run all training envs with no rendering (fastest)")
+    parser.add_argument("--watch-rank", type=int, default=0,
+                        help="which env rank to render when --watch is on (default: 0)")
+    parser.add_argument("--watch-realtime", action="store_true",
+                        help="pace the watched env to real time (much slower training)")
+    parser.set_defaults(watch=True)
     return parser.parse_args(argv)
 
 
@@ -120,8 +148,14 @@ def main(argv=None) -> int:
         raise SystemExit("--n-envs must be >= 1")
     if args.total_timesteps < 0:
         raise SystemExit("--total-timesteps must be >= 0")
+    if args.guide_right_rooms < 0:
+        raise SystemExit("--guide-right-rooms must be >= 0")
     if args.checkpoint_freq <= 0:
         raise SystemExit("--checkpoint-freq must be > 0")
+    if args.watch and not (0 <= args.watch_rank < args.n_envs):
+        raise SystemExit("--watch-rank must be in [0, --n-envs)")
+    if args.watch and not os.environ.get("DISPLAY"):
+        print("[train] warning: DISPLAY is unset; watched env may be hidden under xvfb-run")
 
     log_dir = Path(args.log_dir).expanduser().resolve()
     checkpoint_dir = Path(args.checkpoint_dir).expanduser().resolve()
@@ -135,7 +169,11 @@ def main(argv=None) -> int:
     print(
         f"[train] n_envs={args.n_envs} total_timesteps={args.total_timesteps} "
         f"checkpoint_freq={args.checkpoint_freq} frame_skip={args.frame_skip} "
-        f"seed={args.seed}"
+        f"reward_mode={args.reward_mode} seed={args.seed} "
+        f"seed_mode={'varied' if args.vary_seeds else 'fixed'} "
+        f"guide_right_rooms={args.guide_right_rooms} "
+        f"watch={args.watch_rank if args.watch else 'off'}"
+        + (" (realtime)" if args.watch and args.watch_realtime else "")
     )
     print(f"[train] tensorboard log dir: {log_dir}")
     print(f"[train] checkpoint dir: {checkpoint_dir}")
@@ -143,6 +181,8 @@ def main(argv=None) -> int:
         print(f"[train] resuming from: {resume_path}")
 
     vec_env = None
+    model = None
+    exit_code = 0
     callback = TimestepCheckpointCallback(
         save_freq=args.checkpoint_freq,
         save_path=checkpoint_dir,
@@ -152,7 +192,9 @@ def main(argv=None) -> int:
     started = time.perf_counter()
     try:
         env_fns = [
-            make_env(rank, args.seed, args.frame_skip, args.game_log_dir)
+            make_env(rank, args.seed, args.frame_skip, args.game_log_dir,
+                     args.reward_mode, args.watch, args.watch_rank, args.watch_realtime,
+                     fixed_seed=not args.vary_seeds, guide_right_rooms=args.guide_right_rooms)
             for rank in range(args.n_envs)
         ]
         vec_env = SubprocVecEnv(env_fns)
@@ -187,23 +229,30 @@ def main(argv=None) -> int:
         )
     except KeyboardInterrupt:
         print("[train] interrupted by user; saving final model...")
+        exit_code = 130
+    except Exception as exc:
+        print(f"[train] training error: {exc}", file=sys.stderr)
+        exit_code = 1
     finally:
         if vec_env is not None:
-            vec_env.close()
+            try:
+                vec_env.close()
+            except Exception as exc:
+                print(f"[train] warning: error while closing envs: {exc}", file=sys.stderr)
 
-    # Save the latest trained model even if interrupted.
-    try:
-        if "model" in locals():
+    # Save the latest trained model even if interrupted or a game worker failed.
+    if model is not None:
+        try:
             final_path = checkpoint_dir / f"{args.run_name}_final"
             model.save(str(final_path))
             print(f"[train] final model saved: {final_path}.zip")
-    except Exception as exc:
-        print(f"[train] failed to save final model: {exc}", file=sys.stderr)
-        return 1
+        except Exception as exc:
+            print(f"[train] failed to save final model: {exc}", file=sys.stderr)
+            return 1
 
     elapsed = time.perf_counter() - started
     print(f"[train] done in {elapsed:.2f}s")
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

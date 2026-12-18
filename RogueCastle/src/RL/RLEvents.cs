@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 
 namespace RogueCastle
 {
@@ -24,6 +26,8 @@ namespace RogueCastle
         private static string m_lastRoomName;
         private static int m_lastRoomX;
         private static int m_lastRoomY;
+        private static readonly HashSet<string> m_visitedRooms = new HashSet<string>();
+        private static bool m_currentRoomRewardable = true;
 
         public static int EpisodeSteps
         {
@@ -54,6 +58,22 @@ namespace RogueCastle
             m_lastRoomName = null;
             m_lastRoomX = 0;
             m_lastRoomY = 0;
+            m_visitedRooms.Clear();
+            m_currentRoomRewardable = true;
+        }
+
+        // RL: exclude the starting hub / castle level-up area from all reward events.
+        private static bool IsRoomRewardable(RoomObj room)
+        {
+            if (room == null)
+                return false;
+            if (room is StartingRoomObj)
+                return false;
+            if (room.Name == "Start")
+                return false;
+            if (room.LevelType == GameTypes.LevelType.NONE)
+                return false;
+            return true;
         }
 
         private static void ResetStep()
@@ -68,7 +88,7 @@ namespace RogueCastle
 
         public static void RecordDamageDealt(int amount)
         {
-            if (amount <= 0)
+            if (amount <= 0 || m_currentRoomRewardable == false)
                 return;
             if (RLBridge.AIEnabled)
             {
@@ -81,7 +101,7 @@ namespace RogueCastle
 
         public static void RecordDamageTaken(int amount)
         {
-            if (amount <= 0)
+            if (amount <= 0 || m_currentRoomRewardable == false)
                 return;
             if (RLBridge.AIEnabled)
             {
@@ -94,7 +114,7 @@ namespace RogueCastle
 
         public static void RecordGoldCollected(int amount)
         {
-            if (amount <= 0)
+            if (amount <= 0 || m_currentRoomRewardable == false)
                 return;
             if (RLBridge.AIEnabled)
             {
@@ -128,21 +148,31 @@ namespace RogueCastle
             m_lastRoomName = room.Name;
             m_lastRoomX = roomX;
             m_lastRoomY = roomY;
+            m_currentRoomRewardable = IsRoomRewardable(room);
+            string roomKey = (room.Name ?? string.Empty) + "|" +
+                roomX.ToString(CultureInfo.InvariantCulture) + "|" +
+                roomY.ToString(CultureInfo.InvariantCulture);
             if (firstRoom)
             {
                 if (aiEnabled == false && logEnabled)
+                {
                     m_episodeDied = false; // RL: a new manual run may enter its starting room baseline.
+                    m_visitedRooms.Clear();
+                }
+                m_visitedRooms.Add(roomKey);
                 if (logEnabled)
                     RLRewardLog.RecordRunStarted(room);
             }
             else
             {
+                bool newRoom = m_visitedRooms.Add(roomKey);
                 if (aiEnabled)
                 {
-                    m_stepRoomsEntered++;
+                    if (newRoom && m_currentRoomRewardable)
+                        m_stepRoomsEntered++;
                     m_stepEventCount++;
                 }
-                if (logEnabled)
+                if (logEnabled && newRoom && m_currentRoomRewardable)
                     RLRewardLog.RecordRoomEntered(room);
             }
         }

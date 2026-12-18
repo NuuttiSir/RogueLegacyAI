@@ -122,6 +122,7 @@ namespace RogueCastle
             LevelEV.RUN_TESTROOM = false;
             LevelEV.RUN_TUTORIAL = false;
             LevelEV.DISABLE_SAVING = true;
+            LevelEV.ENABLE_OFFSCREEN_CONTROL = true; // RL: background training windows must keep simulating.
             GameObj.RLManualAnimationUpdates = true;
 
             m_frameSkip = GetFrameSkip();
@@ -485,6 +486,7 @@ namespace RogueCastle
                 case 9: return ButtonDown | ButtonAttack;
                 case 10: return ButtonDashRight;
                 case 11: return ButtonSpell;
+                case 12: return ButtonDown | ButtonJump; // drop through one-way ledges
                 default: return 0;
             }
         }

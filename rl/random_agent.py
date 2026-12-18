@@ -18,6 +18,8 @@ def parse_args():
     parser.add_argument("--max-steps", type=int, default=5000,
                         help="per-episode step cap (0 = rely on env termination)")
     parser.add_argument("--frame-skip", type=int, default=4)
+    parser.add_argument("--guide-right-rooms", type=int, default=2,
+                        help="auto-walk right through N intro rooms at each reset (default: 2)")
     parser.add_argument("--log-dir", default=None,
                         help="optional directory for per-episode game logs")
     return parser.parse_args()
@@ -38,6 +40,7 @@ def main() -> int:
     env = RogueLegacyEnv(
         seed=args.seed,
         frame_skip=args.frame_skip,
+        guide_right_rooms=args.guide_right_rooms,
         log_path=log_path,
     )
 
