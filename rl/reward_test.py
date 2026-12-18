@@ -8,7 +8,7 @@ Start the game with RL_AI=1 RL_NO_RENDER=1 (and a matching RL_PORT) first:
 
 The script verifies:
   - RESET response has zero reward/breakdown, episode_step=0, truncated=false.
-  - Every counted step has -0.001 step penalty and reward == sum(breakdown).
+  - Every counted step has -0.01 step penalty and reward == sum(breakdown).
   - Stuck truncation after 300 unchanged, eventless steps, latching until RESET.
   - Room entry +5.0, damage dealt +0.01/HP, gold +0.001/gold, damage taken
     -0.02/HP fire at the right time on a deterministic seed=14345 run.
@@ -36,7 +36,7 @@ BREAKDOWN_KEYS = (
     "room_loop",
     "step_penalty",
 )
-STEP_PENALTY = -0.001
+STEP_PENALTY = -0.01
 TOL = 1e-4
 
 

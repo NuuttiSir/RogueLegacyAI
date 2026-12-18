@@ -13,7 +13,7 @@ The total reward for each agent `STEP` is the sum of every component below and i
 | `death` | **Loss** | **-10.0**, once per episode | Player dies. Episode terminates with `done=true`; the death penalty is latched and not repeated on later steps. |
 | `backtrack` | **Loss** | **-100.0 per revisit** | Re-entering the first castle room containing the last-boss door (`CastleEntranceRoomObj` / `CastleEntrance`) after it has already been visited in the episode. Each revisit fires again. |
 | `room_loop` | **Loss** | **-10.0 × previous visits** to that room | Re-entering any other previously visited rewardable room: 1st revisit -10, 2nd revisit -20, 3rd -30, etc. (room visit counts reset each episode). |
-| `step_penalty` | **Loss** | **-0.001 per agent STEP** | Every counted `STEP` observation (not `RESET` observations). |
+| `step_penalty` | **Loss** | **-0.01 per agent STEP** | Every counted `STEP` observation (not `RESET` observations). |
 
 ## Total formula
 
@@ -59,7 +59,7 @@ RoomEnteredReward         = 5.0f;    // new room discovery reward
 DeathPenalty              = 10.0f;   // death loss
 CastleEntranceRevisitPenalty = 100.0f; // backtrack loss
 RoomRevisitPenalty        = 10.0f;   // base room-loop loss (multiplied by previous visits)
-StepPenalty               = 0.001f;  // per-step loss
+StepPenalty               = 0.01f;   // per-step loss
 MaxEpisodeSteps           = 5000;
 StuckStepLimit            = 300;
 StuckPositionEpsilon      = 1.0f;

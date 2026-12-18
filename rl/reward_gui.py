@@ -16,7 +16,7 @@ REWARD_ROWS: tuple[tuple[str, str, int], ...] = (
     ("death", "Death", -10.0),
     ("backtrack", "Backtrack", -100.0),
     ("room_loop", "Room loop", -10.0),
-    ("step_penalty", "Step penalty", -0.001),
+    ("step_penalty", "Step penalty", -0.01),
 )
 REWARD_KEYS = tuple(key for key, _, _ in REWARD_ROWS)
 SHORT_LABELS = {

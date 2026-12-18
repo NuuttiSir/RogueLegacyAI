@@ -106,7 +106,7 @@ Current reward components: `damage_dealt`, `damage_taken`, `gold`, `room`, `deat
 - **No-reward for dummy/invulnerable targets** — already excluded; keep verifying with automated tests.
 - **Starting hub exclusion** — already excluded; also verify all `StartingRoomObj`/shop/NPC interactions cannot yield reward.
 - **Explore/exploit gates**: only start room/exploration rewards after first enemy room or after minimum progression; current guide starts after two intro rooms.
-- **Time penalty / speed bonus** — current step penalty is tiny (`-0.001`); episode-limit truncation can encourage early stuck termination. Add a stronger stuck-truncation penalty or remove early truncation exploit (e.g., treat stuck timeout as `done` with penalty, or don’t penalize steps so long as episode ends only at death/max-step).
+- **Time penalty / speed bonus** — current step penalty is `-0.01`; episode-limit truncation can still encourage early stuck termination. Add a stronger stuck-truncation penalty or remove early truncation exploit (e.g., treat stuck timeout as `done` with penalty, or don’t penalize steps so long as episode ends only at death/max-step).
 - **Episode-length normalization** — currently return is total undiscounted over up to 5000 steps; shorter episodes can look better due to less step penalty, creating stand-still/stuck exploit. Normalize comparison or penalize stuck truncation as failure.
 - **Reward variance / scale**: use mean/std reward normalization per episode; clip per-step reward; separate raw metrics from shaped reward.
 - **Survival bonus** — small positive reward per step alive (instead of negative step penalty), or bonus at checkpoints, to counter early termination.
@@ -131,7 +131,7 @@ Current reward components: `damage_dealt`, `damage_taken`, `gold`, `room`, `deat
 - **Counterfactual baseline** — subtract return of an idle/noop policy from shaped reward; makes zero always baseline; risk of shaping errors.
 - **Reward clipping** — clip per-step reward to e.g. `[-5, +5]` for PPO update while logging raw; huge negative backtrack would be clipped so gradient doesn’t explode, but still not large enough to instantly block; clipped + separate `done`.
 - **Make backtrack a terminal event** — instead of `-100`, treat entering the first castle room as `terminated=True` with `-10`/`-100`; PPO bootstrapping stops and no further reward in that episode. This can be cleaner than huge negative value.
-- **Encourage staying alive longer** — remove/minimize per-step negative penalty; the current tiny `-0.001` still makes early stuck truncation `-0.3` look better than exploring for 3000 steps (`-3.0`). This is a key reason early runs park/down-jump. Consider zero/positive step reward or a fixed termination penalty on stuck.
+- **Encourage staying alive longer** — remove/minimize per-step negative penalty; at `-0.01`, early stuck truncation at 300 steps is `-3.0` vs exploring 3000 steps `-30.0`, so early termination can still look better. Consider zero/positive step reward or a fixed termination penalty on stuck.
 - **Punish useless jumping/down-jump loops** — action penalty (e.g. `-0.0005` per jump/attack?) or entropy regularization; risk of hurting needed jump/attack.
 - **Movement progress without reward hacking** — use potential function based on shortest-path/map distance to next unvisited room/enemy; requires level graph extraction; better than raw x.
 - **Gate rewards on alive/control state** — ignore events during intro/dialogue/pause to avoid misleading early rewards; current guide steps are hidden from PPO, good.

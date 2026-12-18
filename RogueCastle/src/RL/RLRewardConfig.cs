@@ -14,7 +14,7 @@ namespace RogueCastle
         // Player death: -DeathPenalty (latch once per episode).
         public static float DeathPenalty = 10.0f;
         // Per agent STEP: -StepPenalty.
-        public static float StepPenalty = 0.001f;
+        public static float StepPenalty = 0.01f;
 
         // Returning to the first castle room (where the last boss door is): -CastleEntranceRevisitPenalty.
         public static float CastleEntranceRevisitPenalty = 100.0f;
