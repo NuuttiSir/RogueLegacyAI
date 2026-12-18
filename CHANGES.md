@@ -1,5 +1,36 @@
 # Changes
 
+## 2026-12-18 21:21:49 EET
+
+Branch: `rl-env`  
+Commit: `47f22bd` — `Add large backtrack penalty for returning to CastleEntrance`
+
+### Summary
+
+Returning to the first castle room where the last-boss door is (`CastleEntranceRoomObj`) now applies a large negative `backtrack` reward each time it is revisited. The penalty is `-CastleEntranceRevisitPenalty` (`-100.0` by default in `RLRewardConfig`); repeated entries accumulate, so door-bouncing back into that room is heavily punished instead of being a neutral/rewarding move. Literal `-inf` was intentionally avoided because it would break PPO value targets/NaN; `-100.0` is tunable in one config line.
+
+### Files changed
+
+- `RogueCastle/src/RL/RLRewardConfig.cs`
+  - Added `CastleEntranceRevisitPenalty = 100.0f`.
+  - Added `Backtrack` to `RLRewardBreakdown` and included it in `Total`.
+- `RogueCastle/src/RL/RLEvents.cs`
+  - Tracks per-step backtrack count; when entering `CastleEntranceRoomObj`/`"CastleEntrance"` that has already been visited (`newRoom == false`), increments the backtrack count.
+  - Emits `Backtrack = -(backtracks * CastleEntranceRevisitPenalty)` in the step breakdown; reset clears it.
+- `RogueCastle/src/RL/RLRewardLog.cs`
+  - Manual ledger logs `BACKTRACK -100.000` for revisits to CastleEntrance.
+- `RogueCastle/src/RL/RLBridge.cs`
+  - Added `info.reward_breakdown.backtrack`.
+- `rl/reward_test.py`
+  - Added `backtrack` to expected breakdown keys and scaling checks (`-100.0` multiples, non-positive).
+
+### Verification performed
+
+- Build succeeded with 0 errors (pre-existing `LocaleBuilder` warning).
+- Backtrack probe (`seed=0`, `fixed_seed=True`, `guide_right_rooms=2`, then one `left+jump` step back into CastleEntrance):
+  - returned `reward=-100.001` (`backtrack=-100`, `step_penalty=-0.001`), confirming large penalty on revisit.
+- `rl/reward_test.py --port 5671` still passes all existing checks (with new `backtrack: 0` in normal path).
+
 ## 2026-12-18 21:16:24 EET
 
 Branch: `rl-env`  
