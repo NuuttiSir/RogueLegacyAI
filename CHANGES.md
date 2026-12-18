@@ -1,5 +1,18 @@
 # Changes
 
+## 2026-12-19 00:41:03 EET
+
+Branch: `rl-env`  
+Commit: `230a5b9` — `Make ImGui reward window opt-in`
+
+### Summary
+
+Changed `--imgui` default from on to **off** for `train.py`, `evaluate.py`, and `watch_latest.py`. Pass `--imgui` explicitly to show the Dear ImGui reward window; `--no-imgui` remains accepted. Updated `howtorun.md` accordingly.
+
+### Verification performed
+
+- Parsed defaults: `train --imgui=False`, `evaluate --imgui=False`, `watch_latest --imgui=False` (`watch` still defaults on for one rendered game env).
+
 ## 2026-12-19 00:32:11 EET
 
 Branch: `rl-env`  
