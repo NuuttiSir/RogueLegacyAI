@@ -1,5 +1,59 @@
 # Changes
 
+## 2026-12-18 17:47:18 EET
+
+Branch: `rl-env`  
+Commit: `4385f2e` — `Add Phase 2 TCP bridge skeleton and smoke test`
+
+### Summary
+
+Implemented Phase 2: a localhost TCP bridge gated behind `RL_AI=1`, plus a smoke test script. Phase 3 has not been started.
+
+### Files changed
+
+- `RogueCastle/src/RL/RLBridge.cs` (new)
+  - When `RL_AI=1`, starts a `TcpListener` on `127.0.0.1:RL_PORT` (default `5555`) and blocks on accept until Python connects.
+  - Parses newline-delimited UTF-8 commands: `RESET <seed>`, `STEP <action_int>`, `CLOSE`.
+  - Emits one JSON line per processed frame: `obs` = `[player x, player y, current health]`, `reward` = `0.0`, `done` = `false`, `truncated` = `false`, and `info` with `step` and `action`.
+  - Uses invariant-culture float formatting, 30 s read/write timeouts, and logs/exits cleanly on disconnect, socket error, or `CLOSE`.
+  - `RESET` is parsed and logged only; actual reset logic is deferred to Phase 5.
+- `RogueCastle/src/Game.cs`
+  - Calls `RLBridge.Initialize(this)` at the end of `Initialize()`.
+  - Guards the main `Update()` with `RLBridge.AIEnabled`: consumes the pending command at frame start, sends the observation after processing, then blocks for the next command.
+  - Adds an `OnExiting()` override to release bridge resources.
+  - No bridge behavior runs when `RL_AI` is unset.
+- `rl/smoke_test.py` (new, executable)
+  - Connects with retries, sends `STEP 0` 100 times, prints observations, sends `CLOSE`, and verifies the server closes the connection.
+
+### Verification performed
+
+Build:
+
+```bash
+dotnet build -c Debug /mnt/developmentSSD/projects/RogueLegacy1/RogueLegacy.sln
+```
+
+Result: build succeeded with 0 errors and 1 pre-existing warning (`RogueCastle/LocaleBuilder.cs(24,31): warning CS0414`).
+
+Smoke test with game running:
+
+```bash
+RL_AI=1 RL_PORT=5555 mono RogueCastle/bin/x64/Debug/net40/RogueLegacy.exe --seed 12345 --start-castle &
+python3 rl/smoke_test.py --port 5555 --steps 100
+```
+
+Result: 100 observations received and printed (first `[1, 1, 100]`, last `[230.899216, 620, 100]`); `CLOSE` sent, server closed connection cleanly, and the game exited with status 0. The game log confirmed the same deterministic layout (`115 rooms, hash D72DF534`).
+
+Additional checks:
+
+- Abrupt socket close after `RESET 42` and `STEP 7`: game logged `[RL] RESET 42 received (reset logic deferred to Phase 5).` then `[RL] Python client disconnected; exiting game.` and exited with status 0.
+- Without `RL_AI`: `timeout 6 mono ... --seed 12345 --start-castle` stayed alive until timeout (exit 124) and no bridge messages were logged.
+
+### Open questions
+
+- `RESET <seed>` parsing is ready, but skipping menus and cleanly rebuilding the run remains Phase 5 work.
+- Frame timing is still real-time based; deterministic fixed timestep and render skipping remain Phase 4 work.
+
 ## 2026-12-18 17:40:44 EET
 
 Branch: `rl-env`  
