@@ -1,9 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using DS2DEngine;
 using InputSystem;
 
@@ -51,6 +53,8 @@ namespace RogueCastle
         private static bool m_closed;
         private static int m_frameSkip = DefaultFrameSkip;
         private static bool m_noRender;
+        private static bool m_realTime;
+        private static long m_realTimeNextTicks;
         private static int m_framesRemaining;
         private static Game m_game;
         private static TcpListener m_listener;
@@ -81,6 +85,11 @@ namespace RogueCastle
         public static bool NoRender
         {
             get { return m_aiEnabled && m_noRender; }
+        }
+
+        public static bool RealTime
+        {
+            get { return m_aiEnabled && m_realTime; }
         }
 
         public static int CurrentAction
@@ -118,9 +127,13 @@ namespace RogueCastle
             m_frameSkip = GetFrameSkip();
             string noRenderValue = Environment.GetEnvironmentVariable("RL_NO_RENDER");
             m_noRender = noRenderValue != null && noRenderValue.Trim() == "1";
+            string realTimeValue = Environment.GetEnvironmentVariable("RL_REAL_TIME");
+            m_realTime = realTimeValue != null &&
+                (realTimeValue.Trim() == "1" || string.Equals(realTimeValue.Trim(), "true", StringComparison.OrdinalIgnoreCase));
             Console.WriteLine("[RL] AI mode: frame_skip=" + m_frameSkip.ToString(CultureInfo.InvariantCulture) +
                 ", no_render=" + (m_noRender ? "1" : "0") +
-                ", fixed_dt=1/60s, audio=disabled.");
+                ", fixed_dt=1/60s, audio=disabled" +
+                (m_realTime ? ", real_time=1." : "."));
         }
 
         public static void Initialize(Game game)
@@ -176,6 +189,8 @@ namespace RogueCastle
                 return true;
             if (m_closed)
                 return false;
+            if (m_realTime)
+                WaitRealTimeFrame();
 
             // RL: continuation update inside a multi-frame step; keep held state and clear edge.
             if (m_framesRemaining > 0)
@@ -209,6 +224,7 @@ namespace RogueCastle
                     RLReset.StartFreshRun(command.Value);
                     m_framesRemaining = 1;
                     m_observationCountsAsStep = false;
+                    m_realTimeNextTicks = 0;
                     Console.WriteLine("[RL] RESET " + command.Value.ToString(CultureInfo.InvariantCulture) + " complete.");
                     break;
                 case CommandType.Close:
@@ -274,6 +290,40 @@ namespace RogueCastle
             if (m_closed)
                 return;
             ReadNextCommand();
+        }
+
+        // RL: optional wall-clock pacing for watching rendered playback at 60 updates/s.
+        private static void WaitRealTimeFrame()
+        {
+            long period = Stopwatch.Frequency / 60;
+            if (period <= 0)
+                return;
+
+            long now = Stopwatch.GetTimestamp();
+            if (m_realTimeNextTicks == 0 || now - m_realTimeNextTicks > Stopwatch.Frequency)
+                m_realTimeNextTicks = now;
+
+            long target = m_realTimeNextTicks + period;
+            while (true)
+            {
+                now = Stopwatch.GetTimestamp();
+                long remaining = target - now;
+                if (remaining <= 0)
+                    break;
+
+                long sleepTicks = remaining - (Stopwatch.Frequency / 1000);
+                if (sleepTicks > 0)
+                {
+                    int sleepMs = (int)(sleepTicks * 1000 / Stopwatch.Frequency);
+                    if (sleepMs > 0)
+                        Thread.Sleep(sleepMs);
+                }
+                else
+                {
+                    Thread.SpinWait(200);
+                }
+            }
+            m_realTimeNextTicks = target;
         }
 
         private static bool ReadNextCommand()

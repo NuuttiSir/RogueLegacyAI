@@ -13,3 +13,12 @@ fnalibs/
 *.dylib
 *.so
 *.so.*
+
+# RL: local Python environment and training outputs.
+.venv/
+rl/.venv/
+rl/runs/
+rl/checkpoints/
+rewards.log
+__pycache__/
+*.py[cod]
