@@ -68,31 +68,50 @@ namespace RogueCastle
 
         public static void RecordDamageDealt(int amount)
         {
-            if (RLBridge.AIEnabled == false || amount <= 0)
+            if (amount <= 0)
                 return;
-            m_stepDamageDealt += amount;
-            m_stepEventCount++;
+            if (RLBridge.AIEnabled)
+            {
+                m_stepDamageDealt += amount;
+                m_stepEventCount++;
+            }
+            if (RLRewardLog.Enabled)
+                RLRewardLog.RecordDamageDealt(amount);
         }
 
         public static void RecordDamageTaken(int amount)
         {
-            if (RLBridge.AIEnabled == false || amount <= 0)
+            if (amount <= 0)
                 return;
-            m_stepDamageTaken += amount;
-            m_stepEventCount++;
+            if (RLBridge.AIEnabled)
+            {
+                m_stepDamageTaken += amount;
+                m_stepEventCount++;
+            }
+            if (RLRewardLog.Enabled)
+                RLRewardLog.RecordDamageTaken(amount);
         }
 
         public static void RecordGoldCollected(int amount)
         {
-            if (RLBridge.AIEnabled == false || amount <= 0)
+            if (amount <= 0)
                 return;
-            m_stepGold += amount;
-            m_stepEventCount++;
+            if (RLBridge.AIEnabled)
+            {
+                m_stepGold += amount;
+                m_stepEventCount++;
+            }
+            if (RLRewardLog.Enabled)
+                RLRewardLog.RecordGoldCollected(amount);
         }
 
         public static void RecordRoomEntered(RoomObj room)
         {
-            if (RLBridge.AIEnabled == false || room == null)
+            if (room == null)
+                return;
+            bool aiEnabled = RLBridge.AIEnabled;
+            bool logEnabled = RLRewardLog.Enabled;
+            if (aiEnabled == false && logEnabled == false)
                 return;
 
             int roomX = (int)room.X;
@@ -109,20 +128,50 @@ namespace RogueCastle
             m_lastRoomName = room.Name;
             m_lastRoomX = roomX;
             m_lastRoomY = roomY;
-            if (firstRoom == false)
+            if (firstRoom)
             {
-                m_stepRoomsEntered++;
-                m_stepEventCount++;
+                if (aiEnabled == false && logEnabled)
+                    m_episodeDied = false; // RL: a new manual run may enter its starting room baseline.
+                if (logEnabled)
+                    RLRewardLog.RecordRunStarted(room);
+            }
+            else
+            {
+                if (aiEnabled)
+                {
+                    m_stepRoomsEntered++;
+                    m_stepEventCount++;
+                }
+                if (logEnabled)
+                    RLRewardLog.RecordRoomEntered(room);
             }
         }
 
         public static void RecordPlayerDeath()
         {
-            if (RLBridge.AIEnabled == false || m_episodeDied)
+            bool aiEnabled = RLBridge.AIEnabled;
+            bool logEnabled = RLRewardLog.Enabled;
+            if (aiEnabled == false && logEnabled == false)
                 return;
+            if (m_episodeDied)
+                return;
+
             m_episodeDied = true;
-            m_stepPlayerDied = true;
-            m_stepEventCount++;
+            if (aiEnabled)
+            {
+                m_stepPlayerDied = true;
+                m_stepEventCount++;
+            }
+            if (logEnabled)
+                RLRewardLog.RecordDeath();
+            if (aiEnabled == false)
+            {
+                // RL: the next manual run starts with a fresh room baseline.
+                m_hasLastRoom = false;
+                m_lastRoomName = null;
+                m_lastRoomX = 0;
+                m_lastRoomY = 0;
+            }
         }
 
         public static RLRewardBreakdown ConsumeStep(bool countedStep, PlayerObj player, out bool truncated)

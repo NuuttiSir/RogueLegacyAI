@@ -295,6 +295,7 @@ namespace RogueCastle
 
             // RL: start TCP bridge after startup initialization when RL_AI=1.
             RLBridge.Initialize(this);
+            RLRewardLog.Initialize(); // RL: side-quest optional reward ledger (RL_REWARD_LOG=<path>).
         }
 
         public static void InitializeGlobalInput()
@@ -930,6 +931,7 @@ namespace RogueCastle
         {
             if (RLBridge.AIEnabled)
                 RLBridge.Shutdown();
+            RLRewardLog.Shutdown(); // RL: close side-quest reward ledger cleanly.
             base.OnExiting(sender, args);
         }
 
