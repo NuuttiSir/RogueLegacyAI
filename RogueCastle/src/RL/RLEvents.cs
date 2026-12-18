@@ -11,6 +11,7 @@ namespace RogueCastle
         private static float m_stepDamageTaken;
         private static int m_stepGold;
         private static int m_stepRoomsEntered;
+        private static int m_stepBacktracks;
         private static bool m_stepPlayerDied;
         private static int m_stepEventCount;
 
@@ -82,6 +83,7 @@ namespace RogueCastle
             m_stepDamageTaken = 0f;
             m_stepGold = 0;
             m_stepRoomsEntered = 0;
+            m_stepBacktracks = 0;
             m_stepPlayerDied = false;
             m_stepEventCount = 0;
         }
@@ -166,14 +168,19 @@ namespace RogueCastle
             else
             {
                 bool newRoom = m_visitedRooms.Add(roomKey);
+                bool isCastleEntrance = room is CastleEntranceRoomObj || room.Name == "CastleEntrance";
                 if (aiEnabled)
                 {
                     if (newRoom && m_currentRoomRewardable)
                         m_stepRoomsEntered++;
+                    if (newRoom == false && isCastleEntrance && m_currentRoomRewardable)
+                        m_stepBacktracks++;
                     m_stepEventCount++;
                 }
                 if (logEnabled && newRoom && m_currentRoomRewardable)
                     RLRewardLog.RecordRoomEntered(room);
+                else if (logEnabled && newRoom == false && isCastleEntrance && m_currentRoomRewardable)
+                    RLRewardLog.RecordBacktrack(room);
             }
         }
 
@@ -212,6 +219,7 @@ namespace RogueCastle
             breakdown.Gold = m_stepGold * RLRewardConfig.GoldPerUnit;
             breakdown.Room = m_stepRoomsEntered * RLRewardConfig.RoomEnteredReward;
             breakdown.Death = m_stepPlayerDied ? -RLRewardConfig.DeathPenalty : 0f;
+            breakdown.Backtrack = -(m_stepBacktracks * RLRewardConfig.CastleEntranceRevisitPenalty);
             breakdown.StepPenalty = countedStep ? -RLRewardConfig.StepPenalty : 0f;
 
             if (countedStep)

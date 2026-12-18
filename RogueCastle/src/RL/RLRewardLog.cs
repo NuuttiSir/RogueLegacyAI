@@ -120,6 +120,14 @@ namespace RogueCastle
             LogEvent("ROOM ENTERED", RLRewardConfig.RoomEnteredReward, DescribeRoom(room));
         }
 
+        public static void RecordBacktrack(RoomObj room)
+        {
+            if (Enabled == false || room == null)
+                return;
+            LogEvent("BACKTRACK", -RLRewardConfig.CastleEntranceRevisitPenalty,
+                "returned to " + DescribeRoom(room));
+        }
+
         public static void RecordDeath()
         {
             if (Enabled == false)

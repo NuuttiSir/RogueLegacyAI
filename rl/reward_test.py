@@ -32,6 +32,7 @@ BREAKDOWN_KEYS = (
     "gold",
     "room",
     "death",
+    "backtrack",
     "step_penalty",
 )
 STEP_PENALTY = -0.001
@@ -158,11 +159,14 @@ def check_message(msg, label, obs_len, counted_step=True):
         raise RuntimeError(f"{label}: positive damage_taken reward {breakdown}")
     if breakdown["gold"] < 0 or breakdown["room"] < 0 or breakdown["death"] > 0:
         raise RuntimeError(f"{label}: wrong sign in breakdown {breakdown}")
+    if breakdown["backtrack"] > 0:
+        raise RuntimeError(f"{label}: positive backtrack penalty {breakdown}")
     weight_checks = (
         ("damage_dealt", 0.01, label),
         ("damage_taken", -0.02, label),
         ("gold", 0.001, label),
         ("room", 1.0, label),
+        ("backtrack", -100.0, label),
     )
     for key, weight, _ in weight_checks:
         units = round(breakdown[key] / weight)

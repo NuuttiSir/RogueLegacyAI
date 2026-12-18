@@ -16,6 +16,9 @@ namespace RogueCastle
         // Per agent STEP: -StepPenalty.
         public static float StepPenalty = 0.001f;
 
+        // Returning to the first castle room (where the last boss door is): -CastleEntranceRevisitPenalty.
+        public static float CastleEntranceRevisitPenalty = 100.0f;
+
         // Episode termination limits.
         public static int MaxEpisodeSteps = 5000;
         public static int StuckStepLimit = 300;
@@ -29,11 +32,12 @@ namespace RogueCastle
         public float Gold;
         public float Room;
         public float Death;
+        public float Backtrack;
         public float StepPenalty;
 
         public float Total
         {
-            get { return DamageDealt + DamageTaken + Gold + Room + Death + StepPenalty; }
+            get { return DamageDealt + DamageTaken + Gold + Room + Death + Backtrack + StepPenalty; }
         }
     }
 }
