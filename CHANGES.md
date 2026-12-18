@@ -1,5 +1,19 @@
 # Changes
 
+## 2026-12-19 00:19:36 EET
+
+Branch: `rl-env`  
+Commit: `466d073` — `Increase step penalty to discourage jumping in place`
+
+### Summary
+
+Raised the per-step penalty from `-0.001` to **`-0.01`** (10×) to make idle/jumping-in-place strategies more costly. Updated `REWARDS.md`, `optimization.md`, reward breakdown reader metadata, and `rl/reward_test.py` expectations.
+
+### Verification performed
+
+- C# build succeeded (0 errors, existing `LocaleBuilder` warning).
+- `rl/reward_test.py --port 5674` passes: counted step penalty `-0.01`, room entries `reward=4.990000` (`room=5.0`, `step_penalty=-0.01`), all other checks pass.
+
 ## 2026-12-19 00:17:19 EET
 
 Branch: `rl-env`  
