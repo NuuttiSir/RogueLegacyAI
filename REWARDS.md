@@ -13,7 +13,9 @@ The total reward for each agent `STEP` is the sum of every component below and i
 | `death` | **Loss** | **-10.0**, once per episode | Player dies. Episode terminates with `done=true`; the death penalty is latched and not repeated on later steps. |
 | `backtrack` | **Loss** | **-100.0 per revisit** | Re-entering the first castle room containing the last-boss door (`CastleEntranceRoomObj` / `CastleEntrance`) after it has already been visited in the episode. Each revisit fires again. |
 | `room_loop` | **Loss** | **-10.0 × previous visits** to that room | Re-entering any other previously visited rewardable room: 1st revisit -10, 2nd revisit -20, 3rd -30, etc. (room visit counts reset each episode). |
+| `progress` | **Reward** | **+0.005 per counted step with horizontal movement** | Player moves horizontally by more than `0.25` world units on that counted step (jumping in place does not count). Offsets half the step penalty for active movement. |
 | `step_penalty` | **Loss** | **-0.01 per agent STEP** | Every counted `STEP` observation (not `RESET` observations). |
+| `stuck` | **Loss** | **-30.0 once per episode** | Applied when `stuck_steps` reaches `300` and the episode is truncated for standing still. Latched once per episode. |
 
 ## Total formula
 
@@ -26,7 +28,9 @@ reward =
   + death
   + backtrack
   + room_loop
+  + progress
   + step_penalty
+  + stuck
 ```
 
 ## Termination / truncation limits
@@ -34,11 +38,11 @@ reward =
 | Setting | Value | Meaning |
 |---|---:|---|
 | `MaxEpisodeSteps` | `5000` | `truncated=true` when `episode_step >= 5000` |
-| `StuckStepLimit` | `300` | `truncated=true` after 300 consecutive counted steps with no meaningful movement and no reward events |
+| `StuckStepLimit` | `300` | `truncated=true` after 300 consecutive counted steps with no meaningful movement and no reward events; applies one-time `stuck=-30.0` |
 | `StuckPositionEpsilon` | `1.0` world unit | Player movement must exceed this distance to reset stuck progress |
 | `done` | player death | `done=true` when the player dies |
 
-Stuck/max-step truncation has no extra terminal penalty beyond the accumulated step penalties and other events; it latches until `RESET`.
+Stuck truncation applies `-30.0` once (`info.reward_breakdown.stuck`) in addition to accumulated step penalties/progress rewards; max-step truncation has no extra terminal penalty. Both latch until `RESET`.
 
 ## Where to see them live
 
@@ -60,6 +64,9 @@ DeathPenalty              = 10.0f;   // death loss
 CastleEntranceRevisitPenalty = 100.0f; // backtrack loss
 RoomRevisitPenalty        = 10.0f;   // base room-loop loss (multiplied by previous visits)
 StepPenalty               = 0.01f;   // per-step loss
+ProgressRewardPerStep     = 0.005f;  // reward for horizontal movement on counted step
+ProgressPositionEpsilon   = 0.25f;   // horizontal movement threshold (world units)
+StuckPenalty              = 30.0f;   // one-time penalty when stuck truncation triggers
 MaxEpisodeSteps           = 5000;
 StuckStepLimit            = 300;
 StuckPositionEpsilon      = 1.0f;

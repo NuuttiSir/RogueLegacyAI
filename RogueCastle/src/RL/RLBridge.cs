@@ -467,8 +467,12 @@ namespace RogueCastle
             AppendFloat(builder, breakdown.Backtrack);
             builder.Append(",\"room_loop\":");
             AppendFloat(builder, breakdown.RoomLoop);
+            builder.Append(",\"progress\":");
+            AppendFloat(builder, breakdown.Progress);
             builder.Append(",\"step_penalty\":");
             AppendFloat(builder, breakdown.StepPenalty);
+            builder.Append(",\"stuck\":");
+            AppendFloat(builder, breakdown.Stuck);
             builder.Append("}}}");
             return builder.ToString();
         }

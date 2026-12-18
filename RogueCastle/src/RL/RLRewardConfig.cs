@@ -15,6 +15,11 @@ namespace RogueCastle
         public static float DeathPenalty = 10.0f;
         // Per agent STEP: -StepPenalty.
         public static float StepPenalty = 0.01f;
+        // Small reward when the player actually moves horizontally on a counted step.
+        public static float ProgressRewardPerStep = 0.005f;
+        public static float ProgressPositionEpsilon = 0.25f;
+        // One-time extra loss when StuckStepLimit truncates the episode.
+        public static float StuckPenalty = 30.0f;
 
         // Returning to the first castle room (where the last boss door is): -CastleEntranceRevisitPenalty.
         public static float CastleEntranceRevisitPenalty = 100.0f;
@@ -38,11 +43,13 @@ namespace RogueCastle
         public float Death;
         public float Backtrack;
         public float RoomLoop;
+        public float Progress;
         public float StepPenalty;
+        public float Stuck;
 
         public float Total
         {
-            get { return DamageDealt + DamageTaken + Gold + Room + Death + Backtrack + RoomLoop + StepPenalty; }
+            get { return DamageDealt + DamageTaken + Gold + Room + Death + Backtrack + RoomLoop + Progress + StepPenalty + Stuck; }
         }
     }
 }

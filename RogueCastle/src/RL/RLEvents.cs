@@ -22,6 +22,7 @@ namespace RogueCastle
         private static int m_episodeSteps;
         private static int m_stuckSteps;
         private static bool m_truncated;
+        private static bool m_stuckPenaltyPaid;
         private static bool m_episodeDied;
 
         private static bool m_hasLastRoom;
@@ -55,6 +56,7 @@ namespace RogueCastle
             m_episodeSteps = 0;
             m_stuckSteps = 0;
             m_truncated = false;
+            m_stuckPenaltyPaid = false;
             m_episodeDied = false;
             m_hasLastRoom = false;
             m_lastRoomName = null;
@@ -250,6 +252,7 @@ namespace RogueCastle
             {
                 m_episodeSteps++;
                 bool moved = false;
+                bool horizontalProgress = false;
                 if (player != null)
                 {
                     if (m_hasLastPosition == false)
@@ -267,7 +270,10 @@ namespace RogueCastle
                         m_lastPlayerY = player.Y;
                         float epsilon = RLRewardConfig.StuckPositionEpsilon;
                         moved = (dx * dx + dy * dy) > (epsilon * epsilon);
+                        horizontalProgress = Math.Abs(dx) > RLRewardConfig.ProgressPositionEpsilon;
                     }
+                    if (horizontalProgress && player.IsKilled == false)
+                        breakdown.Progress = RLRewardConfig.ProgressRewardPerStep;
                 }
 
                 if (moved || m_stepEventCount > 0)
@@ -278,6 +284,14 @@ namespace RogueCastle
                 if (m_episodeSteps >= RLRewardConfig.MaxEpisodeSteps
                     || m_stuckSteps >= RLRewardConfig.StuckStepLimit)
                     m_truncated = true;
+
+                if (m_stuckSteps >= RLRewardConfig.StuckStepLimit && m_stuckPenaltyPaid == false)
+                {
+                    m_stuckPenaltyPaid = true;
+                    breakdown.Stuck = -RLRewardConfig.StuckPenalty;
+                    if (RLRewardLog.Enabled)
+                        RLRewardLog.RecordStuck();
+                }
             }
             else
             {

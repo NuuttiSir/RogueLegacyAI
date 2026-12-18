@@ -144,6 +144,13 @@ namespace RogueCastle
             LogEvent("DEATH", -RLRewardConfig.DeathPenalty, "run ended");
         }
 
+        public static void RecordStuck()
+        {
+            if (Enabled == false)
+                return;
+            LogEvent("STUCK", -RLRewardConfig.StuckPenalty, "stood still too long");
+        }
+
         public static void Shutdown()
         {
             if (m_initialized == false || m_writer == null)

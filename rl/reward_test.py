@@ -8,8 +8,8 @@ Start the game with RL_AI=1 RL_NO_RENDER=1 (and a matching RL_PORT) first:
 
 The script verifies:
   - RESET response has zero reward/breakdown, episode_step=0, truncated=false.
-  - Every counted step has -0.01 step penalty and reward == sum(breakdown).
-  - Stuck truncation after 300 unchanged, eventless steps, latching until RESET.
+  - Every counted step has -0.01 step penalty (offset by +0.005 when moving horizontally) and reward == sum(breakdown).
+  - Stuck truncation after 300 unchanged, eventless steps applies -30 stuck penalty once, latching until RESET.
   - Room entry +5.0, damage dealt +0.01/HP, gold +0.01/gold, damage taken
     -0.05/HP fire at the right time on a deterministic seed=14345 run.
   - Death -10.0 fires once on the death step, done=true persists, and RESET
@@ -34,7 +34,9 @@ BREAKDOWN_KEYS = (
     "death",
     "backtrack",
     "room_loop",
+    "progress",
     "step_penalty",
+    "stuck",
 )
 STEP_PENALTY = -0.01
 TOL = 1e-4
@@ -164,6 +166,10 @@ def check_message(msg, label, obs_len, counted_step=True):
         raise RuntimeError(f"{label}: positive backtrack penalty {breakdown}")
     if breakdown["room_loop"] > 0:
         raise RuntimeError(f"{label}: positive room_loop penalty {breakdown}")
+    if breakdown["progress"] < 0:
+        raise RuntimeError(f"{label}: negative progress reward {breakdown}")
+    if breakdown["stuck"] > 0:
+        raise RuntimeError(f"{label}: positive stuck penalty {breakdown}")
     weight_checks = (
         ("damage_dealt", 0.01, label),
         ("damage_taken", -0.05, label),
@@ -171,6 +177,8 @@ def check_message(msg, label, obs_len, counted_step=True):
         ("room", 5.0, label),
         ("backtrack", -100.0, label),
         ("room_loop", -10.0, label),
+        ("progress", 0.005, label),
+        ("stuck", -30.0, label),
     )
     for key, weight, _ in weight_checks:
         units = round(breakdown[key] / weight)
@@ -238,6 +246,8 @@ def test_stuck_truncation(bridge, obs_len):
                 )
             if breakdown["room"] != 0 or breakdown["death"] != 0:
                 raise RuntimeError(f"{label}: unexpected event at stuck truncation: {breakdown}")
+            if abs(breakdown["stuck"] + 30.0) > TOL:
+                raise RuntimeError(f"{label}: stuck penalty {breakdown['stuck']} != -30.0")
             truncated_at = info["episode_step"]
             break
         if info["stuck_steps"] >= 300:

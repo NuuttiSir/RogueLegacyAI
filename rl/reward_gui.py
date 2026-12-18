@@ -16,7 +16,9 @@ REWARD_ROWS: tuple[tuple[str, str, int], ...] = (
     ("death", "Death", -10.0),
     ("backtrack", "Backtrack", -100.0),
     ("room_loop", "Room loop", -10.0),
+    ("progress", "Progress", 0.005),
     ("step_penalty", "Step penalty", -0.01),
+    ("stuck", "Stuck penalty", -30.0),
 )
 REWARD_KEYS = tuple(key for key, _, _ in REWARD_ROWS)
 SHORT_LABELS = {
@@ -27,7 +29,9 @@ SHORT_LABELS = {
     "death": "death",
     "backtrack": "backtrack",
     "room_loop": "room_loop",
+    "progress": "progress",
     "step_penalty": "step",
+    "stuck": "stuck",
 }
 
 
@@ -37,7 +41,7 @@ def format_events(breakdown: Mapping[str, Any] | None) -> str:
         return ""
     parts = []
     for key in REWARD_KEYS:
-        if key == "step_penalty":
+        if key in ("step_penalty", "progress"):
             continue
         value = float(breakdown.get(key, 0.0))
         if abs(value) > 1e-9:
@@ -74,7 +78,7 @@ class RewardImGui:
         self._width = int(width)
         self._font_scale = float(font_scale)
         self._n_envs = max(1, int(n_envs))
-        self._height = 900 + (24 * (self._n_envs - 1) if self._n_envs > 1 else 0)
+        self._height = 970 + (24 * (self._n_envs - 1) if self._n_envs > 1 else 0)
 
         if not enabled:
             self._closed = True
