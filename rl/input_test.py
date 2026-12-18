@@ -83,6 +83,7 @@ def main():
     parser.add_argument("--max-warmup", type=int, default=240)
     parser.add_argument("--run-steps", type=int, default=20)
     parser.add_argument("--jump-steps", type=int, default=12)
+    parser.add_argument("--attack-steps", type=int, default=60)
     args = parser.parse_args()
 
     sock = connect_with_retry(args.host, args.port, args.connect_timeout)
@@ -141,12 +142,16 @@ def main():
                 break
         print(f"land: y={landed_y} (baseline_y={baseline_y})")
 
-        # 3. Attack: one STEP 4 should start the attack logic set.
-        msg = bridge.step(4)
-        info = msg.get("info", {})
-        attacked = bool(info.get("attack")) or bool(info.get("logic"))
+        # 3. Attack: STEP 4 starts the attack; keep stepping so the animation plays.
+        attacked = False
+        for i in range(args.attack_steps):
+            msg = bridge.step(4)
+            info = msg.get("info", {})
+            frame_attacking = bool(info.get("attack")) or bool(info.get("logic"))
+            attacked |= frame_attacking
+            print(f"attack {i}: obs={msg['obs']} attack={frame_attacking} info={info}")
         ok &= attacked
-        print(f"attack: obs={msg['obs']} info={info} -> {'OK' if attacked else 'FAIL'}")
+        print(f"attack: started={attacked} over {args.attack_steps} steps -> {'OK' if attacked else 'FAIL'}")
 
         bridge.close()
     except Exception as exc:
