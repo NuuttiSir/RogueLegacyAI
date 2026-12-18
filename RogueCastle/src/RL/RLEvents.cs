@@ -1,0 +1,192 @@
+using System;
+
+namespace RogueCastle
+{
+    // RL: event accumulator for Phase 7 rewards and termination tracking.
+    public static class RLEvents
+    {
+        private static float m_stepDamageDealt;
+        private static float m_stepDamageTaken;
+        private static int m_stepGold;
+        private static int m_stepRoomsEntered;
+        private static bool m_stepPlayerDied;
+        private static int m_stepEventCount;
+
+        private static bool m_hasLastPosition;
+        private static float m_lastPlayerX;
+        private static float m_lastPlayerY;
+        private static int m_episodeSteps;
+        private static int m_stuckSteps;
+        private static bool m_truncated;
+        private static bool m_episodeDied;
+
+        private static bool m_hasLastRoom;
+        private static string m_lastRoomName;
+        private static int m_lastRoomX;
+        private static int m_lastRoomY;
+
+        public static int EpisodeSteps
+        {
+            get { return m_episodeSteps; }
+        }
+
+        public static int StuckSteps
+        {
+            get { return m_stuckSteps; }
+        }
+
+        public static bool Truncated
+        {
+            get { return m_truncated; }
+        }
+
+        public static void ResetEpisode()
+        {
+            ResetStep();
+            m_hasLastPosition = false;
+            m_lastPlayerX = 0f;
+            m_lastPlayerY = 0f;
+            m_episodeSteps = 0;
+            m_stuckSteps = 0;
+            m_truncated = false;
+            m_episodeDied = false;
+            m_hasLastRoom = false;
+            m_lastRoomName = null;
+            m_lastRoomX = 0;
+            m_lastRoomY = 0;
+        }
+
+        private static void ResetStep()
+        {
+            m_stepDamageDealt = 0f;
+            m_stepDamageTaken = 0f;
+            m_stepGold = 0;
+            m_stepRoomsEntered = 0;
+            m_stepPlayerDied = false;
+            m_stepEventCount = 0;
+        }
+
+        public static void RecordDamageDealt(int amount)
+        {
+            if (RLBridge.AIEnabled == false || amount <= 0)
+                return;
+            m_stepDamageDealt += amount;
+            m_stepEventCount++;
+        }
+
+        public static void RecordDamageTaken(int amount)
+        {
+            if (RLBridge.AIEnabled == false || amount <= 0)
+                return;
+            m_stepDamageTaken += amount;
+            m_stepEventCount++;
+        }
+
+        public static void RecordGoldCollected(int amount)
+        {
+            if (RLBridge.AIEnabled == false || amount <= 0)
+                return;
+            m_stepGold += amount;
+            m_stepEventCount++;
+        }
+
+        public static void RecordRoomEntered(RoomObj room)
+        {
+            if (RLBridge.AIEnabled == false || room == null)
+                return;
+
+            int roomX = (int)room.X;
+            int roomY = (int)room.Y;
+            bool firstRoom = m_hasLastRoom == false;
+            bool changed = firstRoom
+                || room.Name != m_lastRoomName
+                || roomX != m_lastRoomX
+                || roomY != m_lastRoomY;
+            if (changed == false)
+                return;
+
+            m_hasLastRoom = true;
+            m_lastRoomName = room.Name;
+            m_lastRoomX = roomX;
+            m_lastRoomY = roomY;
+            if (firstRoom == false)
+            {
+                m_stepRoomsEntered++;
+                m_stepEventCount++;
+            }
+        }
+
+        public static void RecordPlayerDeath()
+        {
+            if (RLBridge.AIEnabled == false || m_episodeDied)
+                return;
+            m_episodeDied = true;
+            m_stepPlayerDied = true;
+            m_stepEventCount++;
+        }
+
+        public static RLRewardBreakdown ConsumeStep(bool countedStep, PlayerObj player, out bool truncated)
+        {
+            RLRewardBreakdown breakdown = new RLRewardBreakdown();
+            breakdown.DamageDealt = m_stepDamageDealt * RLRewardConfig.DamageDealtPerHp;
+            breakdown.DamageTaken = -(m_stepDamageTaken * RLRewardConfig.DamageTakenPerHp);
+            breakdown.Gold = m_stepGold * RLRewardConfig.GoldPerUnit;
+            breakdown.Room = m_stepRoomsEntered * RLRewardConfig.RoomEnteredReward;
+            breakdown.Death = m_stepPlayerDied ? -RLRewardConfig.DeathPenalty : 0f;
+            breakdown.StepPenalty = countedStep ? -RLRewardConfig.StepPenalty : 0f;
+
+            if (countedStep)
+            {
+                m_episodeSteps++;
+                bool moved = false;
+                if (player != null)
+                {
+                    if (m_hasLastPosition == false)
+                    {
+                        m_hasLastPosition = true;
+                        m_lastPlayerX = player.X;
+                        m_lastPlayerY = player.Y;
+                        moved = true;
+                    }
+                    else
+                    {
+                        float dx = player.X - m_lastPlayerX;
+                        float dy = player.Y - m_lastPlayerY;
+                        m_lastPlayerX = player.X;
+                        m_lastPlayerY = player.Y;
+                        float epsilon = RLRewardConfig.StuckPositionEpsilon;
+                        moved = (dx * dx + dy * dy) > (epsilon * epsilon);
+                    }
+                }
+
+                if (moved || m_stepEventCount > 0)
+                    m_stuckSteps = 0;
+                else
+                    m_stuckSteps++;
+
+                if (m_episodeSteps >= RLRewardConfig.MaxEpisodeSteps
+                    || m_stuckSteps >= RLRewardConfig.StuckStepLimit)
+                    m_truncated = true;
+            }
+            else
+            {
+                m_stuckSteps = 0;
+                m_truncated = false;
+                if (player != null)
+                {
+                    m_hasLastPosition = true;
+                    m_lastPlayerX = player.X;
+                    m_lastPlayerY = player.Y;
+                }
+                else
+                {
+                    m_hasLastPosition = false;
+                }
+            }
+
+            truncated = m_truncated;
+            ResetStep();
+            return breakdown;
+        }
+    }
+}

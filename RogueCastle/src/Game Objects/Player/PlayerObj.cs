@@ -2365,7 +2365,14 @@ namespace RogueCastle
                     damage = 0;
 
                 if (Game.PlayerStats.GodMode == false)
+                {
+                    // RL: track actual damage taken from player health loss.
+                    int healthBeforeDamage = this.CurrentHealth;
                     this.CurrentHealth -= damage;
+                    int damageTaken = healthBeforeDamage - this.CurrentHealth;
+                    if (damageTaken > 0)
+                        RLEvents.RecordDamageTaken(damageTaken);
+                }
 
                 EnemyObj enemyObj = obj as EnemyObj;
                 if (enemyObj != null && CurrentHealth > 0)
@@ -2527,6 +2534,7 @@ namespace RogueCastle
             Game.PlayerStats.IsDead = true;
 
             m_isKilled = true;
+            RLEvents.RecordPlayerDeath(); // RL: death reward/termination event.
             AttachedLevel.RunGameOver();
             base.Kill(giveXP);
         }

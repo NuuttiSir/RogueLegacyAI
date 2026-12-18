@@ -341,6 +341,15 @@ namespace RogueCastle
             }
         }
 
+        // RL: advance projectile animations without drawing.
+        public void RLAdvanceAnimations(Camera2D camera)
+        {
+            if (GameObj.RLManualAnimationUpdates == false || m_projectilePool == null || camera == null)
+                return;
+            foreach (ProjectileObj projectile in m_projectilePool.ActiveObjsList)
+                projectile.RLAdvanceAnimation(camera);
+        }
+
         public bool IsDisposed
         {
             get { return m_isDisposed;}

@@ -84,6 +84,26 @@ namespace RogueCastle
             //SoundManager.Play3DSound(this, Game.ScreenManager.Player,"CoinCollect1", "CoinCollect2", "CoinCollect3");
         }
 
+        // RL: decrement pickup delay in Update when Draw is skipped/manual in AI mode.
+        public void RLUpdateCollectionCounter(GameTime gameTime)
+        {
+            if (GameObj.RLManualAnimationUpdates == false || m_itemDropPool == null)
+                return;
+
+            float elapsedSeconds = (float)gameTime.ElapsedGameTime.TotalSeconds;
+            List<ItemDropObj> items = m_itemDropPool.ActiveObjsList;
+            for (int i = 0; i < items.Count; i++)
+            {
+                ItemDropObj item = items[i];
+                if (item != null && item.CollectionCounter > 0)
+                {
+                    item.CollectionCounter -= elapsedSeconds;
+                    if (item.CollectionCounter < 0)
+                        item.CollectionCounter = 0;
+                }
+            }
+        }
+
         public void DestroyItemDrop(ItemDropObj itemDrop)
         {
             if (m_itemDropPool.ActiveObjsList.Contains(itemDrop)) // Only destroy items if they haven't already been destroyed. It is possible for two objects to call Destroy on the same projectile.
@@ -120,6 +140,15 @@ namespace RogueCastle
         {
             foreach (ItemDropObj item in m_itemDropPool.ActiveObjsList)
                 item.Draw(camera);
+        }
+
+        // RL: advance item-drop animations without drawing.
+        public void RLAdvanceAnimations(Camera2D camera)
+        {
+            if (GameObj.RLManualAnimationUpdates == false || m_itemDropPool == null || camera == null)
+                return;
+            foreach (ItemDropObj item in m_itemDropPool.ActiveObjsList)
+                item.RLAdvanceAnimation(camera);
         }
 
         public int AvailableItems

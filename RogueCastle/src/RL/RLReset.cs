@@ -34,6 +34,9 @@ namespace RogueCastle
             if (game == null)
                 return;
 
+            // RL: start a fresh reward/termination episode.
+            RLEvents.ResetEpisode();
+
             // Stop old tweens and clear physics references before disposing the old level.
             Tween.StopAll(false);
             if (game.PhysicsManager != null)

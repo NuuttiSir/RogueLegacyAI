@@ -1108,6 +1108,23 @@ namespace RogueCastle
             }
         }
 
+        // RL: advance/destroy finished impact effects without drawing.
+        public void RLAdvanceAnimations(Camera2D camera)
+        {
+            if (GameObj.RLManualAnimationUpdates == false || m_resourcePool == null || camera == null)
+                return;
+            for (int i = 0; i < m_resourcePool.ActiveObjsList.Count; i++)
+            {
+                if (m_resourcePool.ActiveObjsList[i].IsAnimating == false && m_isPaused == false)
+                {
+                    DestroyEffect(m_resourcePool.ActiveObjsList[i]);
+                    i--;
+                }
+                else
+                    m_resourcePool.ActiveObjsList[i].RLAdvanceAnimation(camera);
+            }
+        }
+
         public void Dispose()
         {
             if (IsDisposed == false)

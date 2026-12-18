@@ -14,6 +14,15 @@ namespace DS2DEngine
     //TODO: Separate IDrawableObj from GameObj.
     public abstract class GameObj : ITriggerableObj, IDrawableObj, IDisposableObj, ICloneable, IClickableObj
     {
+        // RL: advance sprite animations from Update instead of Draw (fixed timestep / no-render AI mode).
+        public static bool RLManualAnimationUpdates = false;
+        public static long RLAnimationFrame = 0;
+
+        // RL: advance animations without rendering; containers override to recurse into children.
+        public virtual void RLAdvanceAnimation(Camera2D camera)
+        {
+        }
+
         private Vector2 _position  = Vector2.Zero;
         protected Vector2 _anchor = Vector2.Zero;
         protected int _width = 0;

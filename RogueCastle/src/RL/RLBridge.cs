@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using DS2DEngine;
 using InputSystem;
 
 namespace RogueCastle
@@ -59,6 +60,7 @@ namespace RogueCastle
         private static Command m_pendingCommand;
         private static bool m_hasPendingCommand;
         private static int m_currentAction;
+        private static bool m_observationCountsAsStep;
         private static readonly float[] m_observation = new float[RLObservation.Length];
         private static int m_currentButtons;
         private static int m_previousButtons;
@@ -111,6 +113,7 @@ namespace RogueCastle
             LevelEV.RUN_TESTROOM = false;
             LevelEV.RUN_TUTORIAL = false;
             LevelEV.DISABLE_SAVING = true;
+            GameObj.RLManualAnimationUpdates = true;
 
             m_frameSkip = GetFrameSkip();
             string noRenderValue = Environment.GetEnvironmentVariable("RL_NO_RENDER");
@@ -196,6 +199,7 @@ namespace RogueCastle
                     m_currentAction = command.Value;
                     UpdateInputState();
                     m_framesRemaining = m_frameSkip;
+                    m_observationCountsAsStep = true;
                     break;
                 case CommandType.Reset:
                     m_resetSeed = command.Value;
@@ -204,6 +208,7 @@ namespace RogueCastle
                     Console.WriteLine("[RL] RESET " + command.Value.ToString(CultureInfo.InvariantCulture) + " received; resetting run.");
                     RLReset.StartFreshRun(command.Value);
                     m_framesRemaining = 1;
+                    m_observationCountsAsStep = false;
                     Console.WriteLine("[RL] RESET " + command.Value.ToString(CultureInfo.InvariantCulture) + " complete.");
                     break;
                 case CommandType.Close:
@@ -218,6 +223,7 @@ namespace RogueCastle
                     m_currentAction = 0;
                     UpdateInputState();
                     m_framesRemaining = 1;
+                    m_observationCountsAsStep = true;
                     break;
             }
 
@@ -238,8 +244,15 @@ namespace RogueCastle
             }
             m_framesRemaining = 0;
 
+            PlayerObj observerPlayer = null;
+            if (game != null && Game.ScreenManager != null)
+                observerPlayer = Game.ScreenManager.Player;
+            bool truncated;
+            RLRewardBreakdown breakdown = RLEvents.ConsumeStep(m_observationCountsAsStep, observerPlayer, out truncated);
+            float reward = breakdown.Total;
+
             m_stepCount++;
-            string json = BuildObservation(game);
+            string json = BuildObservation(game, reward, truncated, breakdown);
 
             if (m_writer == null)
             {
@@ -351,7 +364,7 @@ namespace RogueCastle
             return command;
         }
 
-        private static string BuildObservation(Game game)
+        private static string BuildObservation(Game game, float reward, bool truncated, RLRewardBreakdown breakdown)
         {
             PlayerObj player = null;
             if (game != null && Game.ScreenManager != null)
@@ -361,7 +374,7 @@ namespace RogueCastle
 
             RLObservation.Fill(game, m_observation);
 
-            StringBuilder builder = new StringBuilder(1536);
+            StringBuilder builder = new StringBuilder(1792);
             builder.Append("{\"obs\":[");
             for (int i = 0; i < RLObservation.Length; i++)
             {
@@ -369,10 +382,18 @@ namespace RogueCastle
                     builder.Append(',');
                 AppendFloat(builder, m_observation[i]);
             }
-            builder.Append("],\"reward\":0.0,\"done\":");
+            builder.Append("],\"reward\":");
+            AppendFloat(builder, reward);
+            builder.Append(",\"done\":");
             builder.Append(done ? "true" : "false");
-            builder.Append(",\"truncated\":false,\"info\":{\"step\":");
+            builder.Append(",\"truncated\":");
+            builder.Append(truncated ? "true" : "false");
+            builder.Append(",\"info\":{\"step\":");
             builder.Append(m_stepCount.ToString(CultureInfo.InvariantCulture));
+            builder.Append(",\"episode_step\":");
+            builder.Append(RLEvents.EpisodeSteps.ToString(CultureInfo.InvariantCulture));
+            builder.Append(",\"stuck_steps\":");
+            builder.Append(RLEvents.StuckSteps.ToString(CultureInfo.InvariantCulture));
             builder.Append(",\"action\":");
             builder.Append(m_currentAction.ToString(CultureInfo.InvariantCulture));
             builder.Append(",\"logic\":");
@@ -381,7 +402,19 @@ namespace RogueCastle
             builder.Append(player != null && player.IsAttacking ? "true" : "false");
             builder.Append(",\"locked\":");
             builder.Append(player != null && player.ControlsLocked ? "true" : "false");
-            builder.Append("}}");
+            builder.Append(",\"reward_breakdown\":{\"damage_dealt\":");
+            AppendFloat(builder, breakdown.DamageDealt);
+            builder.Append(",\"damage_taken\":");
+            AppendFloat(builder, breakdown.DamageTaken);
+            builder.Append(",\"gold\":");
+            AppendFloat(builder, breakdown.Gold);
+            builder.Append(",\"room\":");
+            AppendFloat(builder, breakdown.Room);
+            builder.Append(",\"death\":");
+            AppendFloat(builder, breakdown.Death);
+            builder.Append(",\"step_penalty\":");
+            AppendFloat(builder, breakdown.StepPenalty);
+            builder.Append("}}}");
             return builder.ToString();
         }
 

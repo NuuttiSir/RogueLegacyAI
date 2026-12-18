@@ -700,7 +700,13 @@ namespace RogueCastle
                 {
                     if (projectile != null || (otherBoxParent.CollisionTypeTag != GameTypes.CollisionType_GLOBAL_DAMAGE_WALL ||
                         (otherBoxParent.CollisionTypeTag == GameTypes.CollisionType_GLOBAL_DAMAGE_WALL && this.IsWeighted == true))) // Make sure flying enemies don't hit global damage walls.
-                    HitEnemy(damage, impactPosition, isPlayer);
+                    {
+                        // RL: track actual damage dealt to enemies by player-owned projectiles.
+                        int healthBeforeDamage = this.CurrentHealth;
+                        HitEnemy(damage, impactPosition, isPlayer);
+                        if (isPlayer == false && projectile != null && projectile.Source is PlayerObj && healthBeforeDamage > this.CurrentHealth)
+                            RLEvents.RecordDamageDealt(healthBeforeDamage - this.CurrentHealth);
+                    }
                 }
                 else if (projectile != null && projectile.Spell == SpellType.Shout) // Fus roh dah logic.
                 {
@@ -816,6 +822,8 @@ namespace RogueCastle
                 Blink(Color.Red, 0.1f);
                 this.m_levelScreen.ImpactEffectPool.DisplayEnemyImpactEffect(collisionPt);
 
+                // RL: track actual damage dealt to enemies for reward.
+                int healthBeforeDamage = this.CurrentHealth;
                 if (isPlayer == true && (Game.PlayerStats.Class == ClassType.SpellSword || Game.PlayerStats.Class == ClassType.SpellSword2))
                 {
                     this.CurrentHealth -= damage;
@@ -828,6 +836,8 @@ namespace RogueCastle
                     this.CurrentHealth -= damage;
                     m_levelScreen.TextManager.DisplayNumberText(damage, Color.Red, new Vector2(this.X, this.Bounds.Top));
                 }
+                if (isPlayer == true && healthBeforeDamage > this.CurrentHealth)
+                    RLEvents.RecordDamageDealt(healthBeforeDamage - this.CurrentHealth);
 
                 if (isPlayer == true) // Only perform these checks if the object hitting the enemy is the player.
                 {

@@ -101,6 +101,7 @@ namespace RogueCastle
                         castleLockGoldModifier = GameEV.ARCHITECT_FEE;
                     int goldAmount = (int)Math.Round(m_amount * (1 + player.TotalGoldBonus) * castleLockGoldModifier, MidpointRounding.AwayFromZero);
                     Game.PlayerStats.Gold += goldAmount;
+                    RLEvents.RecordGoldCollected(goldAmount); // RL: gold pickup reward event.
                     textManager.DisplayNumberStringText(goldAmount, "LOC_ID_ITEM_DROP_OBJ_1" /*"gold"*/, Color.Yellow, new Vector2(this.X, this.Bounds.Top));
                     if (DropType == ItemDropType.MoneyBag)
                         this.PlayAnimation(1, 1, false);
@@ -165,7 +166,8 @@ namespace RogueCastle
 
         public override void Draw(Camera2D camera)
         {
-            if (CollectionCounter > 0)
+            // RL: in AI mode the collection counter is advanced from Update instead of Draw.
+            if (CollectionCounter > 0 && GameObj.RLManualAnimationUpdates == false)
                 CollectionCounter -= (float)camera.GameTime.ElapsedGameTime.TotalSeconds;
             base.Draw(camera);
         }

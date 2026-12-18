@@ -1356,6 +1356,7 @@ namespace RogueCastle
                                 m_currentRoom.OnExit(); // Call on exit if exiting from a room. This also removes all dementia enemies from the room. IMPORTANT.
 
                             m_currentRoom = roomObj; // Sets to newly entered room to be the current room.
+                            RLEvents.RecordRoomEntered(m_currentRoom); // RL: room transition reward event.
 
                             // Necessary to keep track of which room the player is in otherwise it won't load in the correct room at start up.
                             //if (m_currentRoom.Name == "Boss" && LevelEV.RUN_TESTROOM == false)
@@ -1543,6 +1544,8 @@ namespace RogueCastle
 
                 m_projectileManager.Update(gameTime);
                 m_physicsManager.Update(gameTime);
+                if (RLBridge.AIEnabled)
+                    m_itemDropManager.RLUpdateCollectionCounter(gameTime); // RL: pickup delay without Draw.
 
                 // Only check for room transitions if the player steps out of the camera zone.
                 if (DisableRoomTransitioning == false && CollisionMath.Intersects(new Rectangle((int)m_player.X, (int)m_player.Y, 1,1), Camera.Bounds) == false)
@@ -1615,7 +1618,27 @@ namespace RogueCastle
                 }
             }
 
+            // RL: advance animations of drawn objects when rendering is skipped or manual.
+            if (RLBridge.AIEnabled)
+                RLAdvanceAnimations();
+
             base.Update(gameTime); // Necessary to update the ScreenManager.
+        }
+
+        // RL: advance active-room/player/manager animations without needing a Draw pass.
+        private void RLAdvanceAnimations()
+        {
+            GameObj.RLAnimationFrame++;
+            Camera2D camera = Camera;
+            if (camera == null)
+                return;
+            if (CurrentRoom != null)
+                CurrentRoom.RLAdvanceAnimations(camera);
+            m_projectileManager.RLAdvanceAnimations(camera);
+            if (m_player != null && m_player.IsKilled == false)
+                m_player.RLAdvanceAnimation(camera);
+            m_itemDropManager.RLAdvanceAnimations(camera);
+            m_impactEffectPool.RLAdvanceAnimations(camera);
         }
 
         public void UpdateCamera()

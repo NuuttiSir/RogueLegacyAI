@@ -29,6 +29,8 @@ namespace DS2DEngine
         public float AnimationDelay { get; set; }
         private float m_timeDelayCounter = 0;
         private float m_totalGameTime = 0;
+        // RL: monotonic frame counter guards one animation advance per frame in fixed timestep.
+        private long m_rlLastAnimationFrame = -1;
 
         protected List<string> m_spritesheetNameList;
 
@@ -210,7 +212,7 @@ namespace DS2DEngine
                     }
 
                     float elapsedTotalSeconds = camera.ElapsedTotalSeconds;
-                    if (m_animate == true && m_totalGameTime != elapsedTotalSeconds)
+                    if (GameObj.RLManualAnimationUpdates == false && m_animate == true && m_totalGameTime != elapsedTotalSeconds)
                     {
                         m_totalGameTime = elapsedTotalSeconds;
 
@@ -432,6 +434,34 @@ namespace DS2DEngine
                 m_animate = false;
             }
             m_wasAnimating = false;
+        }
+
+        // RL: advance animations without rendering, mirroring the animation block in Draw.
+        public override void RLAdvanceAnimation(Camera2D camera)
+        {
+            if (GameObj.RLManualAnimationUpdates == false || this.Visible == false || camera == null)
+                return;
+            if (this.ForceDraw == false && CollisionMath.Intersects(this.Bounds, camera.LogicBounds) == false)
+                return;
+
+            // Children are drawn (and advanced) only while this container is drawn.
+            foreach (GameObj obj in _objectList)
+                obj.RLAdvanceAnimation(camera);
+
+            float elapsedTotalSeconds = camera.ElapsedTotalSeconds;
+            long frame = GameObj.RLAnimationFrame;
+            if (m_animate == true && m_rlLastAnimationFrame != frame)
+            {
+                m_rlLastAnimationFrame = frame;
+                if (camera.GameTime != null)
+                    m_timeDelayCounter += elapsedTotalSeconds;
+
+                if (m_timeDelayCounter >= AnimationDelay)
+                {
+                    m_timeDelayCounter = 0;
+                    GoToNextFrame();
+                }
+            }
         }
 
         public override void Dispose()

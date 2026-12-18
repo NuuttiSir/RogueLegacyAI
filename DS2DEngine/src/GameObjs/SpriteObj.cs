@@ -21,6 +21,8 @@ namespace DS2DEngine
         protected int _currentFrameIndex = 1; // The index the animation is at if it took delays on frames into account.
         private bool m_atEndFrame = false;
         private float m_totalGameTime = 0;
+        // RL: monotonic frame counter guards one animation advance per frame in fixed timestep.
+        private long m_rlLastAnimationFrame = -1;
 
         protected int _startAnimationIndex;
         protected int _endAnimationIndex;
@@ -147,7 +149,7 @@ namespace DS2DEngine
                     camera.Draw(Sprite, AbsPosition, _ssRect, this.TextureColor * Opacity, MathHelper.ToRadians(Parent.Rotation + this.Rotation), Anchor, (Parent.Scale * this.Scale), Flip, Layer);
 
                 float elapsedTotalSeconds = camera.ElapsedTotalSeconds;
-                if (_animate == true && m_totalGameTime != elapsedTotalSeconds)
+                if (GameObj.RLManualAnimationUpdates == false && _animate == true && m_totalGameTime != elapsedTotalSeconds)
                 {
                     m_totalGameTime = elapsedTotalSeconds; // Used to make sure if you call draw more than once, it doesn't keep animating.
 
@@ -405,6 +407,43 @@ namespace DS2DEngine
             _ssRect.Height = id.Height;
             AnchorX = id.Anchor.X;
             AnchorY = id.Anchor.Y;
+        }
+
+        // RL: advance animations without rendering, mirroring the animation block in Draw.
+        public override void RLAdvanceAnimation(Camera2D camera)
+        {
+            if (GameObj.RLManualAnimationUpdates == false || _sprite == null || this.Visible == false)
+                return;
+            if (_sprite.IsDisposed)
+                ReinitializeSprite();
+            if (camera == null)
+                return;
+
+            float elapsedTotalSeconds = camera.ElapsedTotalSeconds;
+            long frame = GameObj.RLAnimationFrame;
+            if (_animate == true && m_rlLastAnimationFrame != frame)
+            {
+                m_rlLastAnimationFrame = frame;
+                if (camera.GameTime != null)
+                    m_timeDelayCounter += elapsedTotalSeconds;
+
+                if (_frameCount > 1 && m_timeDelayCounter >= AnimationDelay)
+                {
+                    m_timeDelayCounter = 0;
+                    if (_currentFrameIndex < _endAnimationIndex || IsLooping == true)
+                        GoToNextFrame();
+                    else
+                    {
+                        if (m_atEndFrame == false)
+                            m_atEndFrame = true;
+                        else
+                        {
+                            m_atEndFrame = false;
+                            _animate = false;
+                        }
+                    }
+                }
+            }
         }
 
         public override void Dispose()

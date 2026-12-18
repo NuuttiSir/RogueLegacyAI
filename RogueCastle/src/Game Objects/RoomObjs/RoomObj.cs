@@ -344,6 +344,39 @@ namespace RogueCastle
             }
         }
 
+        // RL: advance animations for objects drawn by this room without rendering.
+        public void RLAdvanceAnimations(Camera2D camera)
+        {
+            if (camera == null)
+                return;
+
+            if (GameObjList != null)
+            {
+                foreach (GameObj obj in GameObjList)
+                    obj.RLAdvanceAnimation(camera);
+            }
+            if (BorderList != null)
+            {
+                foreach (BorderObj obj in BorderList)
+                    obj.RLAdvanceAnimation(camera);
+            }
+            if (EnemyList != null)
+            {
+                foreach (EnemyObj obj in EnemyList)
+                    obj.RLAdvanceAnimation(camera);
+            }
+            if (TempEnemyList != null)
+            {
+                foreach (EnemyObj obj in TempEnemyList)
+                    obj.RLAdvanceAnimation(camera);
+            }
+            if (DoorList != null)
+            {
+                foreach (DoorObj obj in DoorList)
+                    obj.RLAdvanceAnimation(camera);
+            }
+        }
+
         public void DrawBGObjs(Camera2D camera)
         {
             foreach (GameObj obj in GameObjList)
