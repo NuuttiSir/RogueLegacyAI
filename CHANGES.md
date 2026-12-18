@@ -1,5 +1,59 @@
 # Changes
 
+## 2026-12-18 21:03:10 EET
+
+Branch: `rl-env`  
+Commit: `a4edbe6` — `Fix RL curriculum exploits, pause bug, and add down-jump action`
+
+### Summary
+
+Phase 9 curriculum fixes after watching early training: removed infinite room-entry farming, excluded the starting hub/level-up area and training dummy from rewards, added down+jump action 12 for dropping through ledges, fixed background game windows getting auto-paused when unfocused, defaulted training to a fixed seed with a guided straight-right start through the two intro rooms, made training runs much shorter for fast iteration, and deleted the old poisoned training outputs before starting fresh.
+
+### Files changed
+
+- `RogueCastle/src/RL/RLEvents.cs`
+  - Room reward now only counts the first visit to each unique room per episode (`HashSet` keyed by name/X/Y); revisits and door ping-pong give no room reward.
+  - Starting hub / castle level-up rooms (`StartingRoomObj`, `Name == "Start"`, or `LevelType.NONE`) are non-rewardable; damage dealt/taken, gold, and room rewards are suppressed there.
+  - `ResetEpisode()` clears visited rooms and rewardable-room state.
+- `RogueCastle/src/Game Objects/EnemyObjs/EnemyObj.cs`
+  - Explicitly skips `EnemyType.Dummy` for damage-dealt rewards (both melee and player projectiles).
+- `RogueCastle/src/RL/RLBridge.cs`
+  - Added action `12` = `ButtonDown | ButtonJump` (drop through ledges).
+  - Set `LevelEV.ENABLE_OFFSCREEN_CONTROL = true` in AI mode.
+- `RogueCastle/src/Screens/Base Objects/RCScreenManager.cs`
+  - `PauseGame` is a no-op in AI mode, so losing window focus no longer opens the pause screen/pauses background training envs.
+- `rl/rogue_env.py`
+  - Action space changed from `Discrete(12)` to `Discrete(13)`.
+  - Added `fixed_seed=True` mode: every reset uses the constructor seed.
+  - Added `guide_right_rooms`: after reset, automatically waits for intro unlock and walks right through that many intro rooms (alternating right+jump and right) before returning the first observation; guide transitions are detected from room reward events or room-edge X wrap.
+- `rl/reward_wrapper.py` (new)
+  - `RewardModeWrapper`: `full` or `combat` (masks only the room-entry component; weights unchanged).
+- `rl/record_episodes.py` (new)
+  - Records policy/random episodes to JSONL with actions, rewards, breakdown, player/enemy/projectile/door obs slices, and info; supports `--reward-mode`, `--guide-right-rooms`, and `--same-seed`.
+- `rl/train.py`
+  - Defaults shortened for fast iteration: `--total-timesteps 20000`, `--checkpoint-freq 10000`, `--n-steps 512`, `--batch-size 256`, `--n-epochs 5`.
+  - Default fixed seed for all envs/episodes (`--vary-seeds` opts out), `--guide-right-rooms 2` default.
+  - Default watch mode renders one env (`--watch` on, `--no-watch` for fastest, `--watch-rank`, `--watch-realtime`).
+  - Handles training exceptions/interrupts with cleanup and still saves final model.
+- `rl/evaluate.py`, `rl/random_agent.py`, `rl/record_episodes.py`
+  - Added `--guide-right-rooms` default `2`; evaluator/recorder support `--same-seed`.
+- `rl/reset_test.py`
+  - Random action sampling covers 13 actions.
+
+### Verification performed
+
+- Build succeeded with 0 errors (1 pre-existing `LocaleBuilder` warning).
+- `check_env` passes with `Box(-1, 1, (133,), float32)` and `Discrete(13)`.
+- Guided reset (seed `0`, fixed): `guide_steps=190`, `guide_rooms=2`, starts in the first normal room with Zombie (`enemy0=[0.488, -0.002, 1.0, 0.588]`), repeated resets deterministic.
+- Parallel reset test with 4 simultaneous envs (only one focused) after `PauseGame` fix: all 4 reached `guide_steps=190`, `guide_rooms=2` (previously 3/4 stuck/truncated).
+- Dummy/hub reward probe: attacking the training dummy in the starting hub gives `damage_dealt=0` across all hits.
+- Unique-room reward check (before deleting old data): stochastic replay of the old door-bouncing exploit for 1000 steps went from ~666 room reward events (`room=666` in 2000 steps) to `room=2.0` total (two unique rooms only).
+- Deleted old poisoned runs/checkpoints (`rl/runs`, `rl/checkpoints`) and ran fresh default 20k training:
+  - `[train] ... total_timesteps=20000 checkpoint_freq=10000 seed=0 seed_mode=fixed guide_right_rooms=2 watch=0`
+  - completed in `36.75s` at ~`614 steps/s`; checkpoints at 10k/20k and final model saved.
+  - reward curve logged: `ep_len_mean ~1.14e3`, `ep_rew_mean ~-11.8` at 20k (still early; deterministic recording at 20k still chooses action 12 in place and truncates at 308 steps, so more training/tuning is still needed).
+- Phase 7 regression `rl/reward_test.py --port 5670` still passes all checks.
+
 ## 2026-12-18 20:16:46 EET
 
 Branch: `rl-env`  
