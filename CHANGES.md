@@ -100,6 +100,26 @@ Result: `episode 1/1: return=-0.020 steps=20 reason=step-cap elapsed=1.35s` (20 
 
 Regression: `rl/reward_test.py --port 5667` still passed all Phase 7 checks after the C# pacing change.
 
+## 2026-12-18 20:00:31 EET
+
+Branch: `rl-env`  
+Commit: `fab2338` — `Remove GitHub Actions CI workflow`
+
+### Summary
+
+Removed the GitHub Actions workflow so pushes and pull requests no longer trigger the upstream Linux / NativeAOT CI jobs for this fork. No game or RL runtime code changed.
+
+### Files changed
+
+- `.github/workflows/ci.yml` (deleted)
+  - Removed the `CI` workflow (`on: [push, pull_request]`) and its Linux debug/release build and Steam Linux Runtime NativeAOT jobs.
+
+### Verification performed
+
+- `git rm .github/workflows/ci.yml` removed the only workflow file.
+- Committed locally and pushed `fab2338` to `origin/rl-env`.
+- Future pushes no longer have a workflow to run; any workflows already queued from earlier pushes can be canceled in the repository's Actions tab.
+
 ## 2026-12-18 19:57:00 EET
 
 Branch: `rl-env`  
