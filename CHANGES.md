@@ -1,5 +1,22 @@
 # Changes
 
+## 2026-12-19 00:17:19 EET
+
+Branch: `rl-env`  
+Commit: `4abf0a2` — `Add comprehensive RL optimization brainstorm in optimization.md`
+
+### Summary
+
+Added `optimization.md` with an exhaustive, categorized brainstorm of speed, sample-efficiency, reward-design, observation/action, C#/bridge, Python/vectorization, hardware/GPU, architectural, and crazy/impossible optimization ideas. Includes current benchmark context, likely high-ROI first steps (no-watch/no-imgui, more envs, Release build, reset/level reuse, logging suppression, profiling) and an anti-optimization list.
+
+### Files changed
+
+- `optimization.md` (new)
+
+### Verification performed
+
+- Documentation only; no runtime code changed. File written with all brainstormed ideas and committed locally.
+
 ## 2026-12-19 00:10:04 EET
 
 Branch: `rl-env`  
