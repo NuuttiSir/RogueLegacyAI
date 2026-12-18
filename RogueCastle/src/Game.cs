@@ -73,6 +73,8 @@ namespace RogueCastle
         private GameTime m_forcedGameTime1, m_forcedGameTime2;
         private float m_frameLimit = 1 / 40f;
         private bool m_frameLimitSwap;
+        // RL: accumulated ticks for the fixed 1/60 s AI-mode timestep.
+        private long m_rlFixedTotalTicks;
         public static float TotalGameTime = 0;
 
         public static float HoursPlayedSinceLastSave { get; set; }
@@ -128,6 +130,8 @@ namespace RogueCastle
             // Set first to false and last to true for targetelapsedtime to work.
             this.IsFixedTimeStep = false; // Sets game to slow down instead of frame skip if set to false.
             this.graphics.SynchronizeWithVerticalRetrace = !LevelEV.SHOW_FPS; // Disables setting the FPS to your screen's refresh rate.
+            // RL: apply AI timing/rendering settings before content loads.
+            RLBridge.Configure(this);
             // WARNING, if you turn off frame limiting, if the framerate goes over 1000 then the elapsed time will be too small a number for a float to carry and things will break.
             //this.TargetElapsedTime = TimeSpan.FromSeconds(1.0f / 60.0f);// Sets the frame rate to 30 fps.
             this.Window.AllowUserResizing = false;
@@ -398,14 +402,18 @@ namespace RogueCastle
                 LoadAllEffects();
                 LoadAllSpritesheets();
 
-                // Initializing Sound Manager.
-                SoundManager.Initialize("Content\\Audio\\RogueCastleXACTProj.xgs");
-                SoundManager.LoadWaveBank("Content\\Audio\\SFXWaveBank.xwb");
-                SoundManager.LoadWaveBank("Content\\Audio\\MusicWaveBank.xwb", true);
-                SoundManager.LoadSoundBank("Content\\Audio\\SFXSoundBank.xsb");
-                SoundManager.LoadSoundBank("Content\\Audio\\MusicSoundBank.xsb", true);
-                SoundManager.GlobalMusicVolume = Game.GameConfig.MusicVolume;
-                SoundManager.GlobalSFXVolume = Game.GameConfig.SFXVolume;
+                // RL: disable audio initialization in AI mode.
+                if (RLBridge.AIEnabled == false)
+                {
+                    // Initializing Sound Manager.
+                    SoundManager.Initialize("Content\\Audio\\RogueCastleXACTProj.xgs");
+                    SoundManager.LoadWaveBank("Content\\Audio\\SFXWaveBank.xwb");
+                    SoundManager.LoadWaveBank("Content\\Audio\\MusicWaveBank.xwb", true);
+                    SoundManager.LoadSoundBank("Content\\Audio\\SFXSoundBank.xsb");
+                    SoundManager.LoadSoundBank("Content\\Audio\\MusicSoundBank.xsb", true);
+                    SoundManager.GlobalMusicVolume = Game.GameConfig.MusicVolume;
+                    SoundManager.GlobalSFXVolume = Game.GameConfig.SFXVolume;
+                }
 
                 if (InputManager.GamePadIsConnected(PlayerIndex.One))
                     InputManager.SetPadType(PlayerIndex.One, PadTypes.GamePad);
@@ -829,21 +837,34 @@ namespace RogueCastle
 #endif
             }
 
-            // This code forces the game to slow down (instead of chop) if it drops below the frame limit.
-            TotalGameTime = (float)gameTime.TotalGameTime.TotalSeconds;
-
-            GameTime gameTimeToUse = gameTime;
-            if (gameTime.ElapsedGameTime.TotalSeconds > m_frameLimit)
+            GameTime gameTimeToUse;
+            if (RLBridge.AIEnabled)
             {
-                if (m_frameLimitSwap == false)
+                // RL: fixed 1/60 s timestep for deterministic lockstep stepping.
+                m_rlFixedTotalTicks += RLBridge.FixedTimestepTicks;
+                gameTimeToUse = new GameTime(
+                    TimeSpan.FromTicks(m_rlFixedTotalTicks),
+                    TimeSpan.FromTicks(RLBridge.FixedTimestepTicks));
+                TotalGameTime = (float)gameTimeToUse.TotalGameTime.TotalSeconds;
+            }
+            else
+            {
+                // This code forces the game to slow down (instead of chop) if it drops below the frame limit.
+                TotalGameTime = (float)gameTime.TotalGameTime.TotalSeconds;
+
+                gameTimeToUse = gameTime;
+                if (gameTime.ElapsedGameTime.TotalSeconds > m_frameLimit)
                 {
-                    m_frameLimitSwap = true;
-                    gameTimeToUse = m_forcedGameTime1;
-                }
-                else
-                {
-                    m_frameLimitSwap = false;
-                    gameTimeToUse = m_forcedGameTime2;
+                    if (m_frameLimitSwap == false)
+                    {
+                        m_frameLimitSwap = true;
+                        gameTimeToUse = m_forcedGameTime1;
+                    }
+                    else
+                    {
+                        m_frameLimitSwap = false;
+                        gameTimeToUse = m_forcedGameTime2;
+                    }
                 }
             }
 
@@ -862,7 +883,8 @@ namespace RogueCastle
             Tween.Update(gameTimeToUse);
             ScreenManager.Update(gameTimeToUse);
             SoundManager.Update3DSounds(); // Special method to handle 3D sound overrides. Must go after enemy update.
-            base.Update(gameTime);
+            // RL: use the fixed AI GameTime for components too.
+            base.Update(RLBridge.AIEnabled ? gameTimeToUse : gameTime);
 
             if (IsActive == false)
                 m_previouslyActiveCounter = 0.25f;
@@ -876,7 +898,12 @@ namespace RogueCastle
 
             // RL: send observation after processing, then block for the next command.
             if (RLBridge.AIEnabled)
+            {
                 RLBridge.EndFrame(this);
+                // RL: skip FNA draw/present overhead in no-render AI mode.
+                if (RLBridge.NoRender)
+                    SuppressDraw();
+            }
         }
 
         // RL: release bridge socket resources on normal game exit.
@@ -947,6 +974,10 @@ namespace RogueCastle
         /// <param name="gameTime">Provides a snapshot of timing values.</param>
         protected override void Draw(GameTime gameTime)
         {
+            // RL: skip actual drawing in AI no-render mode while keeping the graphics device alive.
+            if (RLBridge.AIEnabled && RLBridge.NoRender)
+                return;
+
             // The screenmanager is drawn via the Components.Add call in the game constructor. It is called after this Draw() call.
             ScreenManager.Draw(gameTime);
             base.Draw(gameTime);

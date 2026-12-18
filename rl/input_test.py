@@ -80,7 +80,8 @@ def main():
     parser.add_argument("--port", type=int, default=default_port())
     parser.add_argument("--connect-timeout", type=float, default=30.0)
     parser.add_argument("--io-timeout", type=float, default=30.0)
-    parser.add_argument("--max-warmup", type=int, default=240)
+    parser.add_argument("--max-warmup", type=int, default=100000)
+    parser.add_argument("--warmup-timeout", type=float, default=30.0)
     parser.add_argument("--run-steps", type=int, default=20)
     parser.add_argument("--jump-steps", type=int, default=12)
     parser.add_argument("--attack-steps", type=int, default=60)
@@ -94,19 +95,26 @@ def main():
         # Wait for the castle to load and the starting-room intro to unlock controls.
         ready = False
         last_warmup = None
-        for i in range(args.max_warmup):
+        warmup_steps = 0
+        warmup_deadline = time.monotonic() + args.warmup_timeout
+        while warmup_steps < args.max_warmup and time.monotonic() < warmup_deadline:
+            warmup_steps += 1
             last_warmup = bridge.step(0)
             obs = last_warmup["obs"]
             info = last_warmup.get("info", {})
             if obs[1] != 1 and info.get("locked") is False:
                 # One extra no-op confirms the player is no longer being auto-moved.
+                warmup_steps += 1
                 settle = bridge.step(0)
                 if abs(settle["obs"][0] - obs[0]) < 0.01:
-                    print(f"warmup: ready after {i + 2} steps, obs={settle['obs']} info={settle.get('info')}")
+                    print(f"warmup: ready after {warmup_steps} steps, obs={settle['obs']} info={settle.get('info')}")
                     ready = True
                     break
         if not ready:
-            raise RuntimeError(f"player did not become controllable after {args.max_warmup} warmup steps: {last_warmup}")
+            raise RuntimeError(
+                f"player did not become controllable within {args.warmup_timeout:.1f}s "
+                f"({warmup_steps} warmup steps): {last_warmup}"
+            )
 
         # 1. Move right: x should increase while STEP 2 is repeated.
         start = bridge.step(2)

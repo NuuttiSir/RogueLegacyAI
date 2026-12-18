@@ -27,6 +27,10 @@ namespace RogueCastle
 
         private const int DefaultPort = 5555;
         private const int DefaultTimeoutMs = 30000;
+        private const int DefaultFrameSkip = 4;
+
+        // RL: fixed 1/60 s timestep expressed in TimeSpan ticks (matches FNA's 60 fps constant).
+        public const long FixedTimestepTicks = 166667;
 
         // RL: logical input buttons encoded as a bitmask.
         private const int ButtonLeft = 1 << 0;
@@ -40,9 +44,13 @@ namespace RogueCastle
         private const int ButtonDown = 1 << 8;
         private const int ButtonSpell = 1 << 9;
 
+        private static bool m_configured;
         private static bool m_initialized;
         private static bool m_aiEnabled;
         private static bool m_closed;
+        private static int m_frameSkip = DefaultFrameSkip;
+        private static bool m_noRender;
+        private static int m_framesRemaining;
         private static Game m_game;
         private static TcpListener m_listener;
         private static TcpClient m_client;
@@ -62,9 +70,46 @@ namespace RogueCastle
             get { return m_aiEnabled; }
         }
 
+        public static int FrameSkip
+        {
+            get { return m_frameSkip; }
+        }
+
+        public static bool NoRender
+        {
+            get { return m_aiEnabled && m_noRender; }
+        }
+
         public static int CurrentAction
         {
             get { return m_currentAction; }
+        }
+
+        // RL: read AI mode environment settings early (before content loads).
+        public static void Configure(Game game)
+        {
+            if (m_configured)
+                return;
+            m_configured = true;
+
+            string aiValue = Environment.GetEnvironmentVariable("RL_AI");
+            m_aiEnabled = aiValue != null && aiValue.Trim() == "1";
+            if (m_aiEnabled == false)
+                return;
+
+            if (game != null)
+            {
+                game.IsFixedTimeStep = false;
+                if (game.graphics != null)
+                    game.graphics.SynchronizeWithVerticalRetrace = false;
+            }
+
+            m_frameSkip = GetFrameSkip();
+            string noRenderValue = Environment.GetEnvironmentVariable("RL_NO_RENDER");
+            m_noRender = noRenderValue != null && noRenderValue.Trim() == "1";
+            Console.WriteLine("[RL] AI mode: frame_skip=" + m_frameSkip.ToString(CultureInfo.InvariantCulture) +
+                ", no_render=" + (m_noRender ? "1" : "0") +
+                ", fixed_dt=1/60s, audio=disabled.");
         }
 
         public static void Initialize(Game game)
@@ -74,8 +119,8 @@ namespace RogueCastle
             m_initialized = true;
             m_game = game;
 
-            string aiValue = Environment.GetEnvironmentVariable("RL_AI");
-            m_aiEnabled = aiValue != null && aiValue.Trim() == "1";
+            if (m_configured == false)
+                Configure(game);
             if (m_aiEnabled == false)
                 return;
 
@@ -121,6 +166,13 @@ namespace RogueCastle
             if (m_closed)
                 return false;
 
+            // RL: continuation update inside a multi-frame step; keep held state and clear edge.
+            if (m_framesRemaining > 0)
+            {
+                m_justPressedButtons = 0;
+                return true;
+            }
+
             if (m_hasPendingCommand == false)
             {
                 if (ReadNextCommand() == false)
@@ -135,11 +187,13 @@ namespace RogueCastle
                 case CommandType.Step:
                     m_currentAction = command.Value;
                     UpdateInputState();
+                    m_framesRemaining = m_frameSkip;
                     break;
                 case CommandType.Reset:
                     m_resetSeed = command.Value;
                     m_currentAction = 0;
                     ResetInputState();
+                    m_framesRemaining = 1;
                     Console.WriteLine("[RL] RESET " + command.Value.ToString(CultureInfo.InvariantCulture) + " received (reset logic deferred to Phase 5).");
                     break;
                 case CommandType.Close:
@@ -153,17 +207,26 @@ namespace RogueCastle
                 default:
                     m_currentAction = 0;
                     UpdateInputState();
+                    m_framesRemaining = 1;
                     break;
             }
 
             return true;
         }
 
-        // RL: after processing a frame, send the observation and wait for the next command.
+        // RL: after processing a frame, send the observation at step end and wait for the next command.
         public static void EndFrame(Game game)
         {
             if (m_aiEnabled == false || m_closed)
                 return;
+
+            // RL: keep running the same action for the remaining updates in this step.
+            if (m_framesRemaining > 1)
+            {
+                m_framesRemaining--;
+                return;
+            }
+            m_framesRemaining = 0;
 
             m_stepCount++;
             string json = BuildObservation(game);
@@ -404,6 +467,20 @@ namespace RogueCastle
             if (float.IsNaN(value) || float.IsInfinity(value))
                 value = 0f;
             builder.Append(value.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        private static int GetFrameSkip()
+        {
+            string raw = Environment.GetEnvironmentVariable("RL_FRAME_SKIP");
+            if (string.IsNullOrEmpty(raw))
+                return DefaultFrameSkip;
+
+            int skip;
+            if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out skip) && skip >= 1)
+                return skip;
+
+            Console.Error.WriteLine("[RL] Invalid RL_FRAME_SKIP '" + raw + "'; using " + DefaultFrameSkip.ToString(CultureInfo.InvariantCulture) + ".");
+            return DefaultFrameSkip;
         }
 
         private static int GetPort()
