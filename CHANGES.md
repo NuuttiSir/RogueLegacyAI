@@ -1,5 +1,21 @@
 # Changes
 
+## 2026-12-19 01:10:14 EET
+
+Branch: `rl-env`  
+Commit: `13e5056` — `Add stuck penalty and horizontal progress reward`
+
+### Summary
+
+- Added one-time **stuck penalty** `StuckPenalty = 30.0f`: when `stuck_steps` reaches `300` and the episode truncates, `info.reward_breakdown.stuck = -30.0` fires once per episode (latched until RESET). Standing still for 300 steps is now `-3.0` step penalties plus `-30.0` stuck = **`-33.0`**.
+- Added small **horizontal progress reward** `ProgressRewardPerStep = 0.005f` when a counted step moves the player horizontally by more than `ProgressPositionEpsilon = 0.25` world units (and player is alive). Jumping in place/vertical-only movement does not qualify. Net cost of an active moving step is `-0.005` (`-0.01 step + 0.005 progress`).
+- New `progress` and `stuck` fields added to `info.reward_breakdown`, GUI monitor, ledger (`STUCK` event), `REWARDS.md`, and `rl/reward_test.py` scaling/sign checks.
+
+### Verification performed
+
+- C# build succeeded with 0 errors (pre-existing `LocaleBuilder` warning).
+- `rl/reward_test.py --port 5676`: all checks pass, including stuck truncation with `stuck=-30.0`; room entry `reward=4.995` (`room=5.0`, `progress=0.005`, `step_penalty=-0.01`); gold `0.1`; damage taken `-1.0`; death breakdown includes `progress=0`, `stuck=0`.
+
 ## 2026-12-19 00:41:03 EET
 
 Branch: `rl-env`  
