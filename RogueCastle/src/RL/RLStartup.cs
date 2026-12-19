@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using DS2DEngine;
 using Microsoft.Xna.Framework;
+using SDL3;
 
 namespace RogueCastle
 {
@@ -79,6 +80,37 @@ namespace RogueCastle
         private static bool TryParseSeed(string value, out int seed)
         {
             return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out seed);
+        }
+
+        public static bool TryGetEnvInt(string name, out int value)
+        {
+            value = 0;
+            string raw = Environment.GetEnvironmentVariable(name);
+            if (string.IsNullOrEmpty(raw))
+                return false;
+            return int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
+        // RL: place rendered AI game windows at the requested screen coordinates.
+        public static void ApplyWindowPlacement(Game game)
+        {
+            if (RLBridge.AIEnabled == false || game == null || game.Window == null)
+                return;
+            int x, y;
+            if (TryGetEnvInt("RL_WINDOW_X", out x) == false ||
+                TryGetEnvInt("RL_WINDOW_Y", out y) == false)
+                return;
+            try
+            {
+                SDL.SDL_SetWindowPosition(game.Window.Handle, x, y);
+                Console.WriteLine("[RL] Window position: " +
+                    x.ToString(CultureInfo.InvariantCulture) + "," +
+                    y.ToString(CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("[RL] Failed to set window position: " + ex.Message);
+            }
         }
 
         public static void ApplyLevelSeed()

@@ -14,7 +14,7 @@ from rogue_env import RogueLegacyEnv
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--episodes", type=int, default=10)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--max-steps", type=int, default=5000,
                         help="per-episode step cap (0 = rely on env termination)")
     parser.add_argument("--frame-skip", type=int, default=4)

@@ -20,7 +20,7 @@ def parse_args(argv=None):
     parser.add_argument("--model", default=None,
                         help="PPO .zip model; omit to record random-policy episodes")
     parser.add_argument("--episodes", type=int, default=5)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--same-seed", action="store_true",
                         help="use --seed for every episode instead of seed+episode")
     parser.add_argument("--max-steps", type=int, default=0,

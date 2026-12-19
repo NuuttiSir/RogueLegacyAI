@@ -16,12 +16,14 @@ def parse_args(argv=None):
     parser.add_argument("--checkpoint-dir", default=str(REPO_ROOT / "rl" / "checkpoints"),
                         help="directory containing saved model .zip files")
     parser.add_argument("--episodes", type=int, default=1)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--max-steps", type=int, default=0,
                         help="per-episode step cap (0 = rely on env termination)")
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--speed", type=float, default=1.0,
                         help="rendered playback speed multiplier (1.0 = real-time, 2.0 = 2x)")
+    parser.add_argument("--window-size", default="880x480",
+                        help="rendered game window size as WIDTHxHEIGHT (default: 880x480)")
     parser.add_argument("--guide-right-rooms", type=int, default=2)
     parser.add_argument("--reward-mode", choices=REWARD_MODES, default="full")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
@@ -45,6 +47,7 @@ def main(argv=None) -> int:
         "--same-seed",
         "--frame-skip", str(args.frame_skip),
         "--speed", str(args.speed),
+        "--window-size", args.window_size,
         "--guide-right-rooms", str(args.guide_right_rooms),
         "--reward-mode", args.reward_mode,
         "--device", args.device,

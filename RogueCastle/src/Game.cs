@@ -246,6 +246,7 @@ namespace RogueCastle
             //LoadConfig(); // Loads the config file.
             //InitializeScreenConfig(); // Applies the screen config data.
             base.Initialize(); // Must be called before the enemylist is created so that their content is loaded.
+            RLStartup.ApplyWindowPlacement(this);
 
             // Everything below this line can be disabled for release.
 
@@ -1611,24 +1612,43 @@ namespace RogueCastle
 
         public void InitializeScreenConfig()
         {
+            int targetWidth;
+            int targetHeight;
+            bool targetFullScreen;
             if (Environment.GetEnvironmentVariable("SteamTenfoot") == "1" || Environment.GetEnvironmentVariable("SteamDeck") == "1")
             {
                 // We are asked to override resolution settings in Big Picture modes
                 DisplayMode mode = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
-                graphics.PreferredBackBufferWidth = mode.Width;
-                graphics.PreferredBackBufferHeight = mode.Height;
-                graphics.IsFullScreen = true;
-                graphics.ApplyChanges();
+                targetWidth = mode.Width;
+                targetHeight = mode.Height;
+                targetFullScreen = true;
             }
             else
             {
-                graphics.PreferredBackBufferWidth = Game.GameConfig.ScreenWidth;
-                graphics.PreferredBackBufferHeight = Game.GameConfig.ScreenHeight;
-                if ((graphics.IsFullScreen == true && Game.GameConfig.FullScreen == false) || (graphics.IsFullScreen == false && Game.GameConfig.FullScreen == true))
-                    graphics.ToggleFullScreen();
-                else
-                    graphics.ApplyChanges();
+                targetWidth = Game.GameConfig.ScreenWidth;
+                targetHeight = Game.GameConfig.ScreenHeight;
+                targetFullScreen = Game.GameConfig.FullScreen;
             }
+
+            // RL: AI runs always use a windowed window; rendered watch windows can
+            // override size via RL_WINDOW_WIDTH/RL_WINDOW_HEIGHT without touching
+            // the player's saved fullscreen GameConfig.ini settings.
+            if (RLBridge.AIEnabled)
+            {
+                int envWidth, envHeight;
+                if (RLStartup.TryGetEnvInt("RL_WINDOW_WIDTH", out envWidth) && envWidth > 0)
+                    targetWidth = envWidth;
+                if (RLStartup.TryGetEnvInt("RL_WINDOW_HEIGHT", out envHeight) && envHeight > 0)
+                    targetHeight = envHeight;
+                targetFullScreen = false;
+            }
+
+            graphics.PreferredBackBufferWidth = targetWidth;
+            graphics.PreferredBackBufferHeight = targetHeight;
+            if (graphics.IsFullScreen != targetFullScreen)
+                graphics.ToggleFullScreen();
+            else
+                graphics.ApplyChanges();
 
             // No need to call Graphics.ApplyChanges() since ToggleFullScreen() implicitly calls it.
             Game.ScreenManager.ForceResolutionChangeCheck();

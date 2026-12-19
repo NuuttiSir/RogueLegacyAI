@@ -43,7 +43,7 @@ class RogueLegacyEnv(gym.Env):
     def __init__(
         self,
         render_mode: str | None = None,
-        seed: int = 0,
+        seed: int = 1,
         fixed_seed: bool = False,
         guide_right_rooms: int = 0,
         frame_skip: int = 4,
@@ -56,6 +56,10 @@ class RogueLegacyEnv(gym.Env):
         shutdown_timeout: float = 5.0,
         real_time: bool | None = None,
         playback_speed: float = 1.0,
+        window_width: int | None = None,
+        window_height: int | None = None,
+        window_x: int | None = None,
+        window_y: int | None = None,
         no_render: bool | None = None,
         use_xvfb: bool | None = None,
         log_path: str | os.PathLike[str] | None = None,
@@ -70,6 +74,10 @@ class RogueLegacyEnv(gym.Env):
             raise ValueError("frame_skip must be >= 1")
         if playback_speed <= 0:
             raise ValueError("playback_speed must be > 0")
+        if window_width is not None and window_width <= 0:
+            raise ValueError("window_width must be > 0")
+        if window_height is not None and window_height <= 0:
+            raise ValueError("window_height must be > 0")
         if guide_right_rooms < 0:
             raise ValueError("guide_right_rooms must be >= 0")
         if launch_timeout <= 0 or io_timeout <= 0 or shutdown_timeout <= 0:
@@ -92,6 +100,10 @@ class RogueLegacyEnv(gym.Env):
         self._no_render = bool(no_render)
         self._real_time = bool(real_time)
         self._playback_speed = float(playback_speed)
+        self._window_width = int(window_width) if window_width is not None else None
+        self._window_height = int(window_height) if window_height is not None else None
+        self._window_x = int(window_x) if window_x is not None else None
+        self._window_y = int(window_y) if window_y is not None else None
         self._initial_seed = int(seed)
         self._fixed_seed = bool(fixed_seed)
         self._guide_right_rooms = int(guide_right_rooms)
@@ -171,6 +183,14 @@ class RogueLegacyEnv(gym.Env):
         env["RL_NO_RENDER"] = "1" if self._no_render else "0"
         env["RL_REAL_TIME"] = "1" if self._real_time else "0"
         env["RL_REAL_TIME_SPEED"] = f"{self._playback_speed:.6g}"
+        if self._window_width is not None:
+            env["RL_WINDOW_WIDTH"] = str(self._window_width)
+        if self._window_height is not None:
+            env["RL_WINDOW_HEIGHT"] = str(self._window_height)
+        if self._window_x is not None:
+            env["RL_WINDOW_X"] = str(self._window_x)
+        if self._window_y is not None:
+            env["RL_WINDOW_Y"] = str(self._window_y)
 
         stdout: Any = subprocess.DEVNULL
         stderr: Any = subprocess.DEVNULL

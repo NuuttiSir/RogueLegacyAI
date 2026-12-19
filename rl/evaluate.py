@@ -37,6 +37,20 @@ def resolve_model(value: str, checkpoint_dir: Path) -> Path:
     return path
 
 
+def parse_window_size(value: str) -> tuple[int, int]:
+    text = value.strip().lower().replace("×", "x")
+    parts = text.split("x")
+    if len(parts) != 2:
+        raise ValueError(f"invalid window size {value!r}; expected WIDTHxHEIGHT, e.g. 880x480")
+    try:
+        width, height = int(parts[0]), int(parts[1])
+    except ValueError as exc:
+        raise ValueError(f"invalid window size {value!r}; expected integers WIDTHxHEIGHT") from exc
+    if width <= 0 or height <= 0:
+        raise ValueError("window size dimensions must be > 0")
+    return width, height
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True,
@@ -44,7 +58,7 @@ def parse_args(argv=None):
     parser.add_argument("--checkpoint-dir", default=str(REPO_ROOT / "rl" / "checkpoints"),
                         help="directory searched by --model latest")
     parser.add_argument("--episodes", type=int, default=3)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--same-seed", action="store_true",
                         help="use --seed for every episode instead of seed+episode")
     parser.add_argument("--max-steps", type=int, default=0,
@@ -52,6 +66,8 @@ def parse_args(argv=None):
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--speed", type=float, default=1.0,
                         help="rendered playback speed multiplier (1.0 = real-time, 2.0 = 2x)")
+    parser.add_argument("--window-size", default="880x480",
+                        help="rendered game window size as WIDTHxHEIGHT (default: 880x480)")
     parser.add_argument("--guide-right-rooms", type=int, default=2,
                         help="auto-walk right through N intro rooms at each reset (default: 2)")
     parser.add_argument("--reward-mode", choices=REWARD_MODES, default="full",
@@ -77,6 +93,10 @@ def main(argv=None) -> int:
         raise SystemExit("--max-steps must be >= 0")
     if args.speed <= 0:
         raise SystemExit("--speed must be > 0")
+    try:
+        window_width, window_height = parse_window_size(args.window_size)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
 
     model_path = resolve_model(args.model, Path(args.checkpoint_dir).expanduser().resolve())
     model = PPO.load(str(model_path), device=args.device)
@@ -91,6 +111,8 @@ def main(argv=None) -> int:
         frame_skip=args.frame_skip,
         guide_right_rooms=args.guide_right_rooms,
         playback_speed=args.speed,
+        window_width=window_width,
+        window_height=window_height,
         log_path=args.game_log,
     )
     env = RewardModeWrapper(env, reward_mode=args.reward_mode)

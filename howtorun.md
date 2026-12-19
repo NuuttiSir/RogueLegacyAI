@@ -16,7 +16,7 @@ dotnet build -c Debug RogueLegacy.sln
 rl/.venv/bin/python rl/train.py
 ```
 
-With the current defaults this launches 4 parallel game instances, shows **one rendered game window** (the rest run in the background/no-render), uses fixed seed `0` for every env and episode, auto-walks straight right through the first two intro rooms, trains for `20,000` timesteps, saves checkpoints every `10,000` steps, and writes TensorBoard logs. Add `--imgui` to show the **Dear ImGui reward window** with live reward breakdown.
+With the current defaults this launches 4 parallel game instances, shows **one rendered game window** (the rest run in the background/no-render), uses fixed seed `1` for every env and episode, auto-walks straight right through the first two intro rooms, trains for `20,000` timesteps, saves checkpoints every `10,000` steps, and writes TensorBoard logs. Add `--imgui` to show the **Dear ImGui reward window** with live reward breakdown.
 
 For the full table of rewards/losses and their values see [`REWARDS.md`](REWARDS.md).
 
@@ -52,7 +52,7 @@ cd /mnt/developmentSSD/projects/RogueLegacy1
 rl/.venv/bin/python rl/train.py --watch-after-best
 ```
 
-The best model is saved automatically during training as `rl/checkpoints/<run-name>_best.zip` (overwritten whenever a new best rolling `rollout/ep_rew_mean` is reached). Options:
+The **all-time best model** is saved automatically as `rl/checkpoints/<run-name>_best.zip`, with its score stored in `<run-name>_best.json`. It is only overwritten when a later rollout beats the best `rollout/ep_rew_mean` seen across all previous runs/resumes with that `--run-name`; resuming or starting a worse run will not replace it. If metadata is missing (older checkpoints), the next training run scans `<run-name>_best.zip`, `<run-name>_*_steps.zip`, and `<run-name>_final.zip` and restores the highest recorded score. Options:
 
 ```bash
 # watch best model for 2 episodes, max 500 agent steps each
@@ -98,6 +98,20 @@ Change which env is rendered:
 cd /mnt/developmentSSD/projects/RogueLegacy1
 rl/.venv/bin/python rl/train.py --watch-rank 1
 ```
+
+Watch all 4 env windows at once (add `--watch-realtime` for normal playback speed):
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --watch-all --watch-realtime
+```
+
+AI windows are always windowed (the `Fullscreen=True` setting in
+`~/.config/RogueLegacy/GameConfig.ini` is ignored for AI runs). `--watch-all`
+tiles them in a 2×2 grid using `--watch-size` (default `880x480` each, so the
+four fit comfortably on a 4K screen). Change window size with e.g.
+`--watch-size 960x524`; single-window watching and `evaluate.py` also accept
+`--window-size WIDTHxHEIGHT`.
 
 Train without room-entry reward (`combat` mode):
 
@@ -180,12 +194,12 @@ When resuming, `--total-timesteps` means **additional** timesteps to train (the 
 - `--n-envs 4`
 - `--total-timesteps 20000` (kept short for fast iteration)
 - `--checkpoint-freq 10000`
-- `--seed 0` with fixed seed mode (every env and every episode uses seed 0)
+- `--seed 1` with fixed seed mode (every env and every episode uses seed 1)
 - `--guide-right-rooms 2` (auto-walk straight right through the two intro rooms)
 - `--frame-skip 4` (each agent step = 4 fixed 1/60 s updates)
 - `--n-steps 512`, `--batch-size 256`, `--n-epochs 5`, `--learning-rate 3e-4`, `--ent-coef 0.0`
 - `--reward-mode full`
-- `--watch` enabled by default, rendering env rank 0
+- `--watch` enabled by default, rendering env rank 0 (`--watch-all` renders and 2×2-tiles every env window; `--no-watch` disables rendering; `--watch-size WxH` defaults to `880x480`)
 - `--imgui` disabled by default (pass `--imgui` to enable; `--no-imgui` is accepted for explicitness)
 
 ## View reward curves in TensorBoard

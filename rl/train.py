@@ -4,10 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import os
+import shutil
 import sys
 import time
 from collections import deque
+from datetime import datetime, timezone
 from pathlib import Path
 
 from stable_baselines3 import PPO
@@ -39,6 +43,8 @@ class TimestepCheckpointCallback(BaseCallback):
             raise ValueError("checkpoint frequency must be > 0")
         self.save_path = Path(save_path)
         self.name_prefix = name_prefix
+        self._best_zip_path = self.save_path / f"{self.name_prefix}_best.zip"
+        self._best_metadata_path = self.save_path / f"{self.name_prefix}_best.json"
         self._next_save: int | None = None
         self.best_mean_reward: float | None = None
         self.best_timesteps: int = 0
@@ -59,10 +65,95 @@ class TimestepCheckpointCallback(BaseCallback):
         self._last_gui_render = 0.0
         self._pending_gui_resets: set[int] = set()
 
+    def _load_best_state(self) -> None:
+        """Restore the all-time best score across training runs/resumes."""
+        if self._best_metadata_path.is_file() and self._best_zip_path.is_file():
+            try:
+                data = json.loads(self._best_metadata_path.read_text(encoding="utf-8"))
+                mean_reward = float(data["mean_ep_reward"])
+                timesteps = int(data["timesteps"])
+                self.best_mean_reward = mean_reward
+                self.best_timesteps = timesteps
+                self.best_model_path = self._best_zip_path.resolve()
+                if self.verbose >= 1:
+                    print(
+                        f"[train] loaded all-time best model: {self.best_model_path} "
+                        f"(mean_ep_reward={mean_reward:.3f}, timesteps={timesteps})"
+                    )
+                return
+            except Exception as exc:
+                print(f"[train] warning: could not read best metadata {self._best_metadata_path}: {exc}",
+                      file=sys.stderr)
+
+        # Backward compatibility: recover the all-time best score from saved
+        # checkpoints (including earlier best/final files that may have been
+        # overwritten by an older run without persistent best tracking).
+        candidates: dict[Path, Path] = {}
+        for pattern in (
+            f"{self.name_prefix}_best.zip",
+            f"{self.name_prefix}_*_steps.zip",
+            f"{self.name_prefix}_final.zip",
+        ):
+            for path in self.save_path.glob(pattern):
+                if path.is_file():
+                    candidates[path.resolve()] = path
+        best_found: tuple[float, int, Path] | None = None
+        for path in sorted(candidates.values(), key=lambda p: (p.stat().st_mtime, p.name)):
+            try:
+                previous = PPO.load(str(path), device="cpu")
+                buffer = getattr(previous, "ep_info_buffer", None) or []
+                if not buffer:
+                    continue
+                mean_reward = float(sum(float(ep["r"]) for ep in buffer) / len(buffer))
+                timesteps = int(previous.num_timesteps)
+                if best_found is None or mean_reward > best_found[0] + 1e-9:
+                    best_found = (mean_reward, timesteps, path)
+            except Exception:
+                continue
+        if best_found is None:
+            if candidates:
+                print(
+                    f"[train] warning: existing best model {self._best_zip_path} "
+                    "has no saved episode stats; it will be overwritten by the next improvement",
+                    file=sys.stderr,
+                )
+            return
+
+        mean_reward, timesteps, source_path = best_found
+        self.best_mean_reward = mean_reward
+        self.best_timesteps = timesteps
+        self.best_model_path = self._best_zip_path.resolve()
+        if source_path != self.best_model_path:
+            temp_zip = self._best_zip_path.with_name(self._best_zip_path.name + ".tmp")
+            shutil.copy2(source_path, temp_zip)
+            temp_zip.replace(self._best_zip_path)
+        self._write_best_metadata()
+        if self.verbose >= 1:
+            print(
+                f"[train] recovered all-time best model: {self.best_model_path} "
+                f"(mean_ep_reward={mean_reward:.3f}, timesteps={timesteps}, "
+                f"from={source_path.name})"
+            )
+
+    def _write_best_metadata(self) -> None:
+        if self.best_mean_reward is None:
+            return
+        metadata = {
+            "mean_ep_reward": float(self.best_mean_reward),
+            "timesteps": int(self.best_timesteps),
+            "model": self._best_zip_path.name,
+            "run_name": self.name_prefix,
+            "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        temp_path = self._best_metadata_path.with_name(self._best_metadata_path.name + ".tmp")
+        temp_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        temp_path.replace(self._best_metadata_path)
+
     def _on_training_start(self) -> None:
         current = int(self.num_timesteps)
         self._next_save = ((current // self.save_freq) + 1) * self.save_freq
         self.save_path.mkdir(parents=True, exist_ok=True)
+        self._load_best_state()
         self._env_returns = [0.0] * self._n_envs
         self._env_last_rewards = [0.0] * self._n_envs
         self._env_steps = [0] * self._n_envs
@@ -133,9 +224,10 @@ class TimestepCheckpointCallback(BaseCallback):
         path = self.save_path / f"{self.name_prefix}_best"
         self.model.save(str(path))
         self.best_model_path = Path(str(path) + ".zip").resolve()
+        self._write_best_metadata()
         if self.verbose >= 1:
             print(
-                f"[train] new best model saved: {self.best_model_path} "
+                f"[train] new all-time best model saved: {self.best_model_path} "
                 f"(mean_ep_reward={mean_reward:.3f}, timesteps={self.best_timesteps})"
             )
 
@@ -207,15 +299,31 @@ class TimestepCheckpointCallback(BaseCallback):
         self.close_reward_gui()
 
 
+def parse_window_size(value: str) -> tuple[int, int]:
+    text = value.strip().lower().replace("×", "x")
+    parts = text.split("x")
+    if len(parts) != 2:
+        raise ValueError(f"invalid window size {value!r}; expected WIDTHxHEIGHT, e.g. 880x480")
+    try:
+        width, height = int(parts[0]), int(parts[1])
+    except ValueError as exc:
+        raise ValueError(f"invalid window size {value!r}; expected integers WIDTHxHEIGHT") from exc
+    if width <= 0 or height <= 0:
+        raise ValueError("window size dimensions must be > 0")
+    return width, height
+
+
 def make_env(rank: int, base_seed: int, frame_skip: int, game_log_dir: str | None,
              reward_mode: str = "full", watch: bool = True, watch_rank: int = 0,
-             watch_realtime: bool = False, fixed_seed: bool = True,
-             guide_right_rooms: int = 2):
+             watch_all: bool = False, watch_realtime: bool = False, fixed_seed: bool = True,
+             guide_right_rooms: int = 2, window_width: int | None = None,
+             window_height: int | None = None, window_x: int | None = None,
+             window_y: int | None = None):
     def _init():
         log_path = None
         if game_log_dir:
             log_path = Path(game_log_dir) / f"game_{rank}.log"
-        rendered = bool(watch and rank == watch_rank)
+        rendered = bool(watch and (watch_all or rank == watch_rank))
         env = RogueLegacyEnv(
             seed=base_seed if fixed_seed else base_seed + rank,
             fixed_seed=fixed_seed,
@@ -224,6 +332,10 @@ def make_env(rank: int, base_seed: int, frame_skip: int, game_log_dir: str | Non
             log_path=log_path,
             no_render=not rendered,
             real_time=watch_realtime if rendered else False,
+            window_width=window_width if rendered else None,
+            window_height=window_height if rendered else None,
+            window_x=window_x if rendered else None,
+            window_y=window_y if rendered else None,
         )
         return RewardModeWrapper(env, reward_mode=reward_mode)
 
@@ -266,7 +378,7 @@ def parse_args(argv=None):
                         help="checkpoint filename prefix")
     parser.add_argument("--resume", default=None,
                         help="checkpoint .zip to resume from, or 'latest'")
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--vary-seeds", action="store_true",
                         help="offset seeds per env and sample new seeds per episode "
                              "(default: every env and episode uses --seed)")
@@ -299,6 +411,10 @@ def parse_args(argv=None):
                         help="run all training envs with no rendering (fastest)")
     parser.add_argument("--watch-rank", type=int, default=0,
                         help="which env rank to render when --watch is on (default: 0)")
+    parser.add_argument("--watch-all", action="store_true",
+                        help="render every training env window at once instead of only --watch-rank")
+    parser.add_argument("--watch-size", default="880x480",
+                        help="size of rendered game window(s) as WIDTHxHEIGHT (default: 880x480)")
     parser.add_argument("--watch-realtime", action="store_true",
                         help="pace the watched env to real time (much slower training)")
     parser.add_argument("--imgui", dest="imgui", action="store_true",
@@ -327,6 +443,12 @@ def main(argv=None) -> int:
         raise SystemExit("--ent-coef must be >= 0")
     if args.watch and not (0 <= args.watch_rank < args.n_envs):
         raise SystemExit("--watch-rank must be in [0, --n-envs)")
+    if args.watch_all and not args.watch:
+        raise SystemExit("--watch-all cannot be combined with --no-watch")
+    try:
+        watch_width, watch_height = parse_window_size(args.watch_size)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     if args.watch and not os.environ.get("DISPLAY"):
         print("[train] warning: DISPLAY is unset; watched env may be hidden under xvfb-run")
 
@@ -346,7 +468,8 @@ def main(argv=None) -> int:
         f"ent_coef={args.ent_coef} "
         f"seed_mode={'varied' if args.vary_seeds else 'fixed'} "
         f"guide_right_rooms={args.guide_right_rooms} "
-        f"watch={args.watch_rank if args.watch else 'off'}"
+        f"watch={('all' if args.watch_all else args.watch_rank) if args.watch else 'off'}"
+        + (f" ({watch_width}x{watch_height})" if args.watch else "")
         + (" (realtime)" if args.watch and args.watch_realtime else "")
     )
     print(f"[train] tensorboard log dir: {log_dir}")
@@ -369,12 +492,26 @@ def main(argv=None) -> int:
 
     started = time.perf_counter()
     try:
-        env_fns = [
-            make_env(rank, args.seed, args.frame_skip, args.game_log_dir,
-                     args.reward_mode, args.watch, args.watch_rank, args.watch_realtime,
-                     fixed_seed=not args.vary_seeds, guide_right_rooms=args.guide_right_rooms)
-            for rank in range(args.n_envs)
-        ]
+        watch_cols = math.isqrt(args.n_envs - 1) + 1
+        env_fns = []
+        for rank in range(args.n_envs):
+            rendered = bool(args.watch and (args.watch_all or rank == args.watch_rank))
+            window_x = None
+            window_y = None
+            if rendered and args.watch_all:
+                window_x = (rank % watch_cols) * watch_width
+                window_y = (rank // watch_cols) * (watch_height + 32)
+            env_fns.append(
+                make_env(
+                    rank, args.seed, args.frame_skip, args.game_log_dir,
+                    args.reward_mode, args.watch, args.watch_rank, args.watch_all,
+                    args.watch_realtime,
+                    fixed_seed=not args.vary_seeds, guide_right_rooms=args.guide_right_rooms,
+                    window_width=watch_width if rendered else None,
+                    window_height=watch_height if rendered else None,
+                    window_x=window_x, window_y=window_y,
+                )
+            )
         vec_env = SubprocVecEnv(env_fns)
         vec_env = VecMonitor(vec_env)
 
@@ -435,7 +572,7 @@ def main(argv=None) -> int:
 
     if callback.best_model_path is not None:
         print(
-            f"[train] best model: {callback.best_model_path} "
+            f"[train] all-time best model: {callback.best_model_path} "
             f"(mean_ep_reward={callback.best_mean_reward:.3f}, timesteps={callback.best_timesteps})"
         )
 
@@ -467,6 +604,7 @@ def main(argv=None) -> int:
             "--frame-skip", str(args.frame_skip),
             "--guide-right-rooms", str(args.guide_right_rooms),
             "--reward-mode", args.reward_mode,
+            "--window-size", f"{watch_width}x{watch_height}",
             "--device", args.device,
             "--imgui" if args.imgui else "--no-imgui",
         ]
