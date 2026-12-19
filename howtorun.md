@@ -120,6 +120,17 @@ cd /mnt/developmentSSD/projects/RogueLegacy1
 rl/.venv/bin/python rl/train.py --reward-mode combat
 ```
 
+Control enemies with `--enemies` (`normal` = vanilla AI, `static` = frozen at their
+spawn spot with no AI or attacks, `none` = all enemies removed and never spawned):
+
+```bash
+cd /mnt/developmentSSD/projects/RogueLegacy1
+rl/.venv/bin/python rl/train.py --enemies static
+rl/.venv/bin/python rl/train.py --enemies none
+```
+
+The same flag is accepted by `evaluate.py` and by `train.py`'s post-training watch.
+
 Use different random level seeds per env/episode (default is fixed same seed everywhere):
 
 ```bash
@@ -197,7 +208,8 @@ When resuming, `--total-timesteps` means **additional** timesteps to train (the 
 - `--seed 1` with fixed seed mode (every env and every episode uses seed 1)
 - `--guide-right-rooms 2` (auto-walk straight right through the two intro rooms)
 - `--frame-skip 4` (each agent step = 4 fixed 1/60 s updates)
-- `--n-steps 512`, `--batch-size 256`, `--n-epochs 5`, `--learning-rate 3e-4`, `--ent-coef 0.0`
+- `--n-steps 2048`, `--batch-size 512`, `--n-epochs 10`, `--learning-rate 3e-4`, `--ent-coef 0.01`
+- `--net-arch 512,512` (separate pi/vf MLP hidden layers, sized for the 3236-float observation), `--target-kl 0.03` (PPO KL early stop)
 - `--reward-mode full`
 - `--watch` enabled by default, rendering env rank 0 (`--watch-all` renders and 2×2-tiles every env window; `--no-watch` disables rendering; `--watch-size WxH` defaults to `880x480`)
 - `--imgui` disabled by default (pass `--imgui` to enable; `--no-imgui` is accepted for explicitness)

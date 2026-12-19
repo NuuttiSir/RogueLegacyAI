@@ -86,6 +86,7 @@ namespace RogueCastle
             game.RLResetClock();
 
             ProceduralLevelScreen level = LevelBuilder2.CreateLevel(null, Game.Area1List);
+            RLStartup.ApplyEnemyMode(level);
             RLStartup.LogLevelLayout(level);
 
             if (player != null)

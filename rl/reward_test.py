@@ -13,7 +13,7 @@ The script verifies:
   - Stuck truncation after 300 steps with no new forward progress or events applies -30 stuck penalty once, latching until RESET.
   - Moving left or returning to previously covered x pays zero progress and does not reset stuck_steps.
   - Room entry +5.0, damage dealt +0.01/HP, gold +0.01/gold, damage taken
-    -0.05/HP fire at the right time on a deterministic seed=14345 run.
+    -0.5/HP fire at the right time on a deterministic seed=14345 run.
   - Death -10.0 fires once on the death step, done=true persists, and RESET
     clears the episode/death state.
   - Back-and-forth oscillation over covered ground does not pay progress or reset
@@ -175,7 +175,7 @@ def check_message(msg, label, obs_len, counted_step=True):
         raise RuntimeError(f"{label}: positive stuck penalty {breakdown}")
     weight_checks = (
         ("damage_dealt", 0.01, label),
-        ("damage_taken", -0.05, label),
+        ("damage_taken", -0.5, label),
         ("gold", 0.01, label),
         ("room", 5.0, label),
         ("backtrack", -100.0, label),
@@ -417,9 +417,9 @@ def test_room_and_combat_rewards(bridge, obs_len):
         )
     if abs(first_gold[1] - 0.1) > TOL:
         raise RuntimeError(f"first gold reward {first_gold[1]} != 0.1 (10 gold * 0.01)")
-    if abs(first_damage_taken[1] + 1.0) > TOL:
+    if abs(first_damage_taken[1] + 10.0) > TOL:
         raise RuntimeError(
-            f"first damage_taken reward {first_damage_taken[1]} != -1.0 (-20 HP * 0.05)"
+            f"first damage_taken reward {first_damage_taken[1]} != -10.0 (-20 HP * 0.5)"
         )
     print("room/combat rewards: OK")
     return obs_len

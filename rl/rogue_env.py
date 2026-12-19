@@ -60,6 +60,7 @@ class RogueLegacyEnv(gym.Env):
         window_height: int | None = None,
         window_x: int | None = None,
         window_y: int | None = None,
+        enemies: str = "normal",
         no_render: bool | None = None,
         use_xvfb: bool | None = None,
         log_path: str | os.PathLike[str] | None = None,
@@ -78,6 +79,8 @@ class RogueLegacyEnv(gym.Env):
             raise ValueError("window_width must be > 0")
         if window_height is not None and window_height <= 0:
             raise ValueError("window_height must be > 0")
+        if enemies not in ("normal", "static", "none"):
+            raise ValueError(f"enemies must be 'normal', 'static' or 'none', got {enemies!r}")
         if guide_right_rooms < 0:
             raise ValueError("guide_right_rooms must be >= 0")
         if launch_timeout <= 0 or io_timeout <= 0 or shutdown_timeout <= 0:
@@ -104,6 +107,7 @@ class RogueLegacyEnv(gym.Env):
         self._window_height = int(window_height) if window_height is not None else None
         self._window_x = int(window_x) if window_x is not None else None
         self._window_y = int(window_y) if window_y is not None else None
+        self._enemies = str(enemies)
         self._initial_seed = int(seed)
         self._fixed_seed = bool(fixed_seed)
         self._guide_right_rooms = int(guide_right_rooms)
@@ -183,6 +187,7 @@ class RogueLegacyEnv(gym.Env):
         env["RL_NO_RENDER"] = "1" if self._no_render else "0"
         env["RL_REAL_TIME"] = "1" if self._real_time else "0"
         env["RL_REAL_TIME_SPEED"] = f"{self._playback_speed:.6g}"
+        env["RL_ENEMIES"] = self._enemies
         if self._window_width is not None:
             env["RL_WINDOW_WIDTH"] = str(self._window_width)
         if self._window_height is not None:

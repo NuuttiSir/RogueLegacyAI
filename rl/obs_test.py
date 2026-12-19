@@ -17,14 +17,16 @@ import socket
 import sys
 import time
 
-# Documented Phase 6 offsets (RL_OBS_SPEC.md); total length is read from RESET.
+# Documented observation offsets; total length is read from RESET.
 PLAYER_END = 12
 ENEMY_OFFSET = 12
 PROJECTILE_OFFSET = 32
-TERRAIN_OFFSET = 52
-TERRAIN_COLS = 11
-TERRAIN_ROWS = 7
-DOOR_OFFSET = 129
+MAP_OFFSET = 52
+TERRAIN_OFFSET = MAP_OFFSET
+TERRAIN_COLS = 66
+TERRAIN_ROWS = 24
+ENEMY_MAP_OFFSET = MAP_OFFSET + TERRAIN_COLS * TERRAIN_ROWS
+DOOR_OFFSET = MAP_OFFSET + 2 * TERRAIN_COLS * TERRAIN_ROWS  # 3220
 
 
 def default_port():
@@ -115,10 +117,10 @@ def main():
                 raise RuntimeError(f"{label}: obs[{i}] is not finite: {value}")
             if value < -1.00001 or value > 1.00001:
                 raise RuntimeError(f"{label}: obs[{i}] out of [-1,1]: {value}")
-        if obs_len >= TERRAIN_OFFSET + TERRAIN_COLS * TERRAIN_ROWS:
-            grid = obs[TERRAIN_OFFSET:TERRAIN_OFFSET + TERRAIN_COLS * TERRAIN_ROWS]
+        if obs_len >= MAP_OFFSET + 2 * TERRAIN_COLS * TERRAIN_ROWS:
+            grid = obs[MAP_OFFSET:MAP_OFFSET + 2 * TERRAIN_COLS * TERRAIN_ROWS]
             if any(value not in (0, 1) for value in grid):
-                raise RuntimeError(f"{label}: terrain grid is not binary 0/1")
+                raise RuntimeError(f"{label}: terrain/enemy map is not binary 0/1")
         return obs
 
     try:
@@ -129,14 +131,18 @@ def main():
         if obs_len >= PROJECTILE_OFFSET:
             print(f"nearest_enemy={[round(v, 4) for v in obs[ENEMY_OFFSET:ENEMY_OFFSET + 4]]}")
             print(f"nearest_projectile={[round(v, 4) for v in obs[PROJECTILE_OFFSET:PROJECTILE_OFFSET + 4]]}")
-        if obs_len >= DOOR_OFFSET + 4:
-            print(f"doors={[round(v, 4) for v in obs[DOOR_OFFSET:DOOR_OFFSET + 4]]}")
+        if obs_len >= DOOR_OFFSET + 16:
+            print(f"doors={[round(v, 4) for v in obs[DOOR_OFFSET:DOOR_OFFSET + 16]]}")
         if obs_len >= DOOR_OFFSET:
-            grid = obs[TERRAIN_OFFSET:DOOR_OFFSET]
-            print(f"terrain_nonzero={sum(1 for v in grid if v > 0.5)}/{len(grid)}")
+            terrain = obs[TERRAIN_OFFSET:TERRAIN_OFFSET + TERRAIN_COLS * TERRAIN_ROWS]
+            enemies = obs[ENEMY_MAP_OFFSET:ENEMY_MAP_OFFSET + TERRAIN_COLS * TERRAIN_ROWS]
+            print(f"terrain_nonzero={sum(1 for v in terrain if v > 0.5)}/{len(terrain)}, "
+                  f"enemy_cells={sum(1 for v in enemies if v > 0.5)}")
             for row in range(TERRAIN_ROWS):
-                line = ''.join('#' if grid[row * TERRAIN_COLS + col] > 0.5 else '.'
-                               for col in range(TERRAIN_COLS))
+                line = ''
+                for col in range(TERRAIN_COLS):
+                    idx = row * TERRAIN_COLS + col
+                    line += 'E' if enemies[idx] > 0.5 else ('#' if terrain[idx] > 0.5 else '.')
                 print(f"  {line}")
 
         # Wait for the starting-room intro to unlock, validating every step.

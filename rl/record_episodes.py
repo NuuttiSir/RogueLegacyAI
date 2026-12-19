@@ -109,7 +109,7 @@ def main(argv=None) -> int:
                         "obs_player": [float(v) for v in obs[:12]],
                         "obs_enemies": [float(v) for v in obs[12:32]],
                         "obs_projectiles": [float(v) for v in obs[32:52]],
-                        "obs_doors": [float(v) for v in obs[129:133]],
+                        "obs_doors": [float(v) for v in obs[-16:]],
                         "info": info,
                     }
                     fh.write(json.dumps(record, separators=(",", ":")) + "\n")

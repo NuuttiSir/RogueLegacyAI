@@ -311,14 +311,18 @@ namespace RogueCastle
 
             if (m_roomActivityCounter <= 0)
             {
+                // RL: static enemy mode freezes living enemies at their spawn spot;
+                // enemies at 0 HP still update so their death logic can run.
+                bool freezeEnemies = RLBridge.EnemyMode == RLEnemyMode.Static;
+
                 foreach (EnemyObj enemy in this.EnemyList)
                 {
-                    if (enemy.IsKilled == false)
+                    if (enemy.IsKilled == false && (freezeEnemies == false || enemy.CurrentHealth <= 0))
                         enemy.Update(gameTime);
                 }
 
                 foreach (EnemyObj enemy in this.TempEnemyList)
-                    if (enemy.IsKilled == false)
+                    if (enemy.IsKilled == false && (freezeEnemies == false || enemy.CurrentHealth <= 0))
                         enemy.Update(gameTime);
             }
             else

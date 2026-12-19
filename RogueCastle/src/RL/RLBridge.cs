@@ -11,6 +11,14 @@ using InputSystem;
 
 namespace RogueCastle
 {
+    // RL: how enemies behave in AI runs (RL_ENEMIES=normal|static|none).
+    public enum RLEnemyMode
+    {
+        Normal, // Vanilla enemy AI.
+        Static, // Enemies stay at their spawn spot and never run AI or attacks.
+        None    // Enemies are stripped from every room and never spawn.
+    }
+
     // RL: localhost TCP bridge implementing the Phase 2 lockstep protocol.
     public static class RLBridge
     {
@@ -52,6 +60,7 @@ namespace RogueCastle
         private static bool m_aiEnabled;
         private static bool m_closed;
         private static int m_frameSkip = DefaultFrameSkip;
+        private static RLEnemyMode m_enemyMode = RLEnemyMode.Normal;
         private static bool m_noRender;
         private static bool m_realTime;
         private static float m_realTimeSpeed = 1f;
@@ -81,6 +90,12 @@ namespace RogueCastle
         public static int FrameSkip
         {
             get { return m_frameSkip; }
+        }
+
+        // RL: enemy handling for the current run; always Normal outside AI mode.
+        public static RLEnemyMode EnemyMode
+        {
+            get { return m_aiEnabled ? m_enemyMode : RLEnemyMode.Normal; }
         }
 
         public static bool NoRender
@@ -127,6 +142,7 @@ namespace RogueCastle
             GameObj.RLManualAnimationUpdates = true;
 
             m_frameSkip = GetFrameSkip();
+            m_enemyMode = GetEnemyMode();
             string noRenderValue = Environment.GetEnvironmentVariable("RL_NO_RENDER");
             m_noRender = noRenderValue != null && noRenderValue.Trim() == "1";
             string realTimeValue = Environment.GetEnvironmentVariable("RL_REAL_TIME");
@@ -142,6 +158,7 @@ namespace RogueCastle
                 ? ", real_time_speed=" + m_realTimeSpeed.ToString(CultureInfo.InvariantCulture)
                 : "";
             Console.WriteLine("[RL] AI mode: frame_skip=" + m_frameSkip.ToString(CultureInfo.InvariantCulture) +
+                ", enemies=" + m_enemyMode.ToString().ToLowerInvariant() +
                 ", no_render=" + (m_noRender ? "1" : "0") +
                 ", fixed_dt=1/60s, audio=disabled" +
                 (m_realTime ? ", real_time=1" + speedSuffix + "." : "."));
@@ -590,6 +607,24 @@ namespace RogueCastle
 
             Console.Error.WriteLine("[RL] Invalid RL_FRAME_SKIP '" + raw + "'; using " + DefaultFrameSkip.ToString(CultureInfo.InvariantCulture) + ".");
             return DefaultFrameSkip;
+        }
+
+        private static RLEnemyMode GetEnemyMode()
+        {
+            string raw = Environment.GetEnvironmentVariable("RL_ENEMIES");
+            if (string.IsNullOrEmpty(raw))
+                return RLEnemyMode.Normal;
+
+            string value = raw.Trim();
+            if (string.Equals(value, "none", StringComparison.OrdinalIgnoreCase))
+                return RLEnemyMode.None;
+            if (string.Equals(value, "static", StringComparison.OrdinalIgnoreCase))
+                return RLEnemyMode.Static;
+            if (string.Equals(value, "normal", StringComparison.OrdinalIgnoreCase))
+                return RLEnemyMode.Normal;
+
+            Console.Error.WriteLine("[RL] Invalid RL_ENEMIES '" + raw + "'; using normal.");
+            return RLEnemyMode.Normal;
         }
 
         private static int GetPort()

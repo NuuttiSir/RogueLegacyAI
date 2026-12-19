@@ -6,7 +6,7 @@ namespace RogueCastle
         // Positive HP dealt to enemies: +DamageDealtPerHp per HP.
         public static float DamageDealtPerHp = 0.01f;
         // HP lost by the player: -DamageTakenPerHp per HP.
-        public static float DamageTakenPerHp = 0.05f;
+        public static float DamageTakenPerHp = 0.5f;
         // Gold collected: +GoldPerUnit per gold.
         public static float GoldPerUnit = 0.01f;
         // Entering a new (never-visited-this-episode) room: +RoomEnteredReward.

@@ -7,7 +7,7 @@ The total reward for each agent `STEP` is the sum of every component below and i
 | Component / key | Type | Value | When it fires |
 |---|---:|---:|---|
 | `damage_dealt` | **Reward** | **+0.01 per HP** (0.01 × HP actually removed from an enemy) | Player melee or player-owned projectile actually reduces an enemy's health. Training-dummy hits and hits inside the starting hub/level-up rooms are excluded. |
-| `damage_taken` | **Loss** | **-0.05 per HP** (e.g. -1.00 for 20 HP lost) | Player actually loses health from enemy/hazard damage. God-mode hits are not recorded. |
+| `damage_taken` | **Loss** | **-0.5 per HP** (e.g. -10.0 for 20 HP lost, -50.0 for all 100 HP) | Player actually loses health from enemy/hazard damage. God-mode hits are not recorded. |
 | `gold` | **Reward** | **+0.01 per gold** (e.g. +0.10 for 10 gold) | Gold is collected; uses the final gold amount after bonuses. |
 | `room` | **Reward** | **+5.0 per new room** | First discovery of a new unique room during the episode. Each room pays only once per episode; revisiting it gives no `room` reward. Starting hub / castle level-up rooms (`StartingRoomObj`, `Start`, or `LevelType.NONE`) are excluded. |
 | `death` | **Loss** | **-10.0**, once per episode | Player dies. Episode terminates with `done=true`; the death penalty is latched and not repeated on later steps. |
@@ -56,7 +56,7 @@ All values live in `RogueCastle/src/RL/RLRewardConfig.cs`:
 
 ```csharp
 DamageDealtPerHp          = 0.01f;   // reward per HP dealt
-DamageTakenPerHp          = 0.05f;   // loss per HP taken
+DamageTakenPerHp          = 0.5f;    // loss per HP taken
 GoldPerUnit               = 0.01f;  // reward per gold
 RoomEnteredReward         = 5.0f;    // new room discovery reward
 DeathPenalty              = 10.0f;   // death loss

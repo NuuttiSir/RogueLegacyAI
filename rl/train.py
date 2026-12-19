@@ -299,6 +299,22 @@ class TimestepCheckpointCallback(BaseCallback):
         self.close_reward_gui()
 
 
+def parse_net_arch(value: str) -> list[int]:
+    parts = [part.strip() for part in value.replace("x", ",").split(",") if part.strip()]
+    if not parts:
+        raise ValueError("net arch must list at least one hidden layer size, e.g. 512,512")
+    layers: list[int] = []
+    for part in parts:
+        try:
+            size = int(part)
+        except ValueError as exc:
+            raise ValueError(f"invalid net arch layer {part!r}; expected positive integers") from exc
+        if size <= 0:
+            raise ValueError("net arch layer sizes must be > 0")
+        layers.append(size)
+    return layers
+
+
 def parse_window_size(value: str) -> tuple[int, int]:
     text = value.strip().lower().replace("×", "x")
     parts = text.split("x")
@@ -318,7 +334,7 @@ def make_env(rank: int, base_seed: int, frame_skip: int, game_log_dir: str | Non
              watch_all: bool = False, watch_realtime: bool = False, fixed_seed: bool = True,
              guide_right_rooms: int = 2, window_width: int | None = None,
              window_height: int | None = None, window_x: int | None = None,
-             window_y: int | None = None):
+             window_y: int | None = None, enemies: str = "normal"):
     def _init():
         log_path = None
         if game_log_dir:
@@ -336,6 +352,7 @@ def make_env(rank: int, base_seed: int, frame_skip: int, game_log_dir: str | Non
             window_height=window_height if rendered else None,
             window_x=window_x if rendered else None,
             window_y=window_y if rendered else None,
+            enemies=enemies,
         )
         return RewardModeWrapper(env, reward_mode=reward_mode)
 
@@ -383,17 +400,25 @@ def parse_args(argv=None):
                         help="offset seeds per env and sample new seeds per episode "
                              "(default: every env and episode uses --seed)")
     parser.add_argument("--frame-skip", type=int, default=4)
+    parser.add_argument("--enemies", choices=["normal", "static", "none"], default="normal",
+                        help="enemy handling: normal (vanilla AI), static (frozen at spawn, no AI), "
+                             "none (all enemies removed) (default: normal)")
     parser.add_argument("--reward-mode", choices=REWARD_MODES, default="full",
                         help="'combat' masks only the room-entry reward component")
     parser.add_argument("--guide-right-rooms", type=int, default=2,
                         help="auto-walk straight right through N intro rooms at each reset "
                              "(default: 2; use 0 to start in the hub)")
-    parser.add_argument("--n-steps", type=int, default=512)
-    parser.add_argument("--batch-size", type=int, default=256)
-    parser.add_argument("--n-epochs", type=int, default=5)
+    parser.add_argument("--n-steps", type=int, default=2048)
+    parser.add_argument("--batch-size", type=int, default=512)
+    parser.add_argument("--n-epochs", type=int, default=10)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
-    parser.add_argument("--ent-coef", type=float, default=0.0,
-                        help="PPO entropy bonus coefficient (default 0.0; e.g. 0.01 to discourage premature action collapse)")
+    parser.add_argument("--ent-coef", type=float, default=0.01,
+                        help="PPO entropy bonus coefficient (default 0.01 to discourage action collapse)")
+    parser.add_argument("--net-arch", default="512,512",
+                        help="comma-separated hidden layer sizes shared by pi and vf MLP heads "
+                             "(default: 512,512 for the 3236-dim observation)")
+    parser.add_argument("--target-kl", type=float, default=0.03,
+                        help="optional KL early-stop threshold for PPO epochs; <= 0 disables (default: 0.03)")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--watch-after", action="store_true",
                         help="after training, watch the final model play in real time")
@@ -441,6 +466,10 @@ def main(argv=None) -> int:
         raise SystemExit("--checkpoint-freq must be > 0")
     if args.ent_coef < 0:
         raise SystemExit("--ent-coef must be >= 0")
+    try:
+        net_arch = parse_net_arch(args.net_arch)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     if args.watch and not (0 <= args.watch_rank < args.n_envs):
         raise SystemExit("--watch-rank must be in [0, --n-envs)")
     if args.watch_all and not args.watch:
@@ -466,8 +495,11 @@ def main(argv=None) -> int:
         f"checkpoint_freq={args.checkpoint_freq} frame_skip={args.frame_skip} "
         f"reward_mode={args.reward_mode} seed={args.seed} "
         f"ent_coef={args.ent_coef} "
+        f"net_arch={','.join(str(v) for v in net_arch)} "
+        f"target_kl={args.target_kl} "
         f"seed_mode={'varied' if args.vary_seeds else 'fixed'} "
         f"guide_right_rooms={args.guide_right_rooms} "
+        f"enemies={args.enemies} "
         f"watch={('all' if args.watch_all else args.watch_rank) if args.watch else 'off'}"
         + (f" ({watch_width}x{watch_height})" if args.watch else "")
         + (" (realtime)" if args.watch and args.watch_realtime else "")
@@ -510,6 +542,7 @@ def main(argv=None) -> int:
                     window_width=watch_width if rendered else None,
                     window_height=watch_height if rendered else None,
                     window_x=window_x, window_y=window_y,
+                    enemies=args.enemies,
                 )
             )
         vec_env = SubprocVecEnv(env_fns)
@@ -536,6 +569,8 @@ def main(argv=None) -> int:
                 n_epochs=args.n_epochs,
                 learning_rate=args.learning_rate,
                 ent_coef=args.ent_coef,
+                target_kl=args.target_kl if args.target_kl > 0 else None,
+                policy_kwargs={"net_arch": {"pi": net_arch, "vf": net_arch}},
             )
 
         model.learn(
@@ -604,6 +639,7 @@ def main(argv=None) -> int:
             "--frame-skip", str(args.frame_skip),
             "--guide-right-rooms", str(args.guide_right_rooms),
             "--reward-mode", args.reward_mode,
+            "--enemies", args.enemies,
             "--window-size", f"{watch_width}x{watch_height}",
             "--device", args.device,
             "--imgui" if args.imgui else "--no-imgui",

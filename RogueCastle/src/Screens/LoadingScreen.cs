@@ -252,6 +252,7 @@ namespace RogueCastle
                             {
                                 RLStartup.ApplyLevelSeed(); // RL: seed map generation.
                                 m_levelToLoad = LevelBuilder2.CreateLevel(level.RoomList[0], levelStruct);
+                                RLStartup.ApplyEnemyMode(m_levelToLoad as ProceduralLevelScreen); // RL: honor RL_ENEMIES.
                                 RLStartup.LogLevelLayout(m_levelToLoad as ProceduralLevelScreen); // RL: verify deterministic layout.
                             }
                         }
@@ -262,6 +263,7 @@ namespace RogueCastle
                                 Console.WriteLine("This should only be used for debug purposes");
                                 RLStartup.ApplyLevelSeed(); // RL: seed map generation.
                                 m_levelToLoad = LevelBuilder2.CreateLevel(null, levelStruct);
+                                RLStartup.ApplyEnemyMode(m_levelToLoad as ProceduralLevelScreen); // RL: honor RL_ENEMIES.
                                 RLStartup.LogLevelLayout(m_levelToLoad as ProceduralLevelScreen); // RL: verify deterministic layout.
                                 (ScreenManager.Game as Game).SaveManager.SaveFiles(SaveType.Map, SaveType.MapData);
                             }

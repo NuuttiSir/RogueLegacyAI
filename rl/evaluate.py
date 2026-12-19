@@ -72,6 +72,9 @@ def parse_args(argv=None):
                         help="auto-walk right through N intro rooms at each reset (default: 2)")
     parser.add_argument("--reward-mode", choices=REWARD_MODES, default="full",
                         help="'combat' masks only the room-entry reward component")
+    parser.add_argument("--enemies", choices=["normal", "static", "none"], default="normal",
+                        help="enemy handling: normal (vanilla AI), static (frozen at spawn, no AI), "
+                             "none (all enemies removed) (default: normal)")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--stochastic", action="store_true",
                         help="sample actions instead of deterministic argmax")
@@ -113,6 +116,7 @@ def main(argv=None) -> int:
         playback_speed=args.speed,
         window_width=window_width,
         window_height=window_height,
+        enemies=args.enemies,
         log_path=args.game_log,
     )
     env = RewardModeWrapper(env, reward_mode=args.reward_mode)

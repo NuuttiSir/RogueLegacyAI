@@ -130,6 +130,33 @@ namespace RogueCastle
             Console.WriteLine("[RL] Applying level seed: " + Seed.ToString(CultureInfo.InvariantCulture));
         }
 
+        // RL: strip every enemy from the level when RL_ENEMIES=none. Static mode
+        // keeps them in place and only skips their AI updates (see RoomObj.Update).
+        public static void ApplyEnemyMode(ProceduralLevelScreen level)
+        {
+            if (level == null || level.RoomList == null || RLBridge.EnemyMode != RLEnemyMode.None)
+                return;
+
+            int removed = 0;
+            foreach (RoomObj room in level.RoomList)
+            {
+                for (int i = room.EnemyList.Count - 1; i >= 0; i--)
+                {
+                    room.EnemyList[i].Dispose();
+                    room.EnemyList.RemoveAt(i);
+                    removed++;
+                }
+                for (int i = room.TempEnemyList.Count - 1; i >= 0; i--)
+                {
+                    room.TempEnemyList[i].Dispose();
+                    room.TempEnemyList.RemoveAt(i);
+                    removed++;
+                }
+            }
+            Console.WriteLine("[RL] Enemies removed (RL_ENEMIES=none): " +
+                removed.ToString(CultureInfo.InvariantCulture));
+        }
+
         public static void LogLevelLayout(ProceduralLevelScreen level)
         {
             if (HasSeed == false || level == null || level.RoomList == null)

@@ -2435,6 +2435,9 @@ namespace RogueCastle
 
         public void AddEnemyToCurrentRoom(EnemyObj enemy)
         {
+            // RL: no runtime enemy spawns (splits, minions, chickens...) when RL_ENEMIES=none.
+            if (RLBridge.EnemyMode == RLEnemyMode.None)
+                return;
             //m_currentRoom.EnemyList.Add(enemy);
             m_currentRoom.TempEnemyList.Add(enemy); // Add enemy to the temp list instead of the real one.
             m_physicsManager.AddObject(enemy);

@@ -13,27 +13,35 @@ namespace RogueCastle
         public const int EnemyFeatures = 4;
         public const int ProjectileSlots = 5;
         public const int ProjectileFeatures = 4;
-        public const int TerrainCols = 11;
-        public const int TerrainRows = 7;
+        // RL: full-room map anchored at the room's top-left corner. 66x24 tiles at
+        // 60px covers the largest regular multi-screen room (3x2 screens = 3960x1440).
+        public const int MapChannels = 2; // 0 = terrain solid, 1 = enemy presence
+        public const int MapCols = 66;
+        public const int MapRows = 24;
+        public const int MapChannelSize = MapCols * MapRows;
         public const int DoorSlots = 4;
+        public const int DoorFeatures = 4; // present, distance, relative dx, relative dy
 
         public const int EnemyOffset = PlayerFeatures;
         public const int ProjectileOffset = EnemyOffset + EnemySlots * EnemyFeatures;
-        public const int TerrainOffset = ProjectileOffset + ProjectileSlots * ProjectileFeatures;
-        public const int DoorOffset = TerrainOffset + TerrainCols * TerrainRows;
-        public const int Length = DoorOffset + DoorSlots; // 133
+        public const int MapOffset = ProjectileOffset + ProjectileSlots * ProjectileFeatures;
+        public const int DoorOffset = MapOffset + MapChannels * MapChannelSize;
+        public const int Length = DoorOffset + DoorSlots * DoorFeatures; // 3236
 
         private const float TileSize = 60f;
         private const float RelativePositionScale = 1320f;
         private const float PlayerVelocityScale = 1000f;
         private const float ProjectileVelocityScale = 1200f;
-        private const float RoomDistanceScale = 1320f;
 
         private static readonly EnemyObj[] s_enemySlots = new EnemyObj[EnemySlots];
         private static readonly float[] s_enemyDistances = new float[EnemySlots];
         private static readonly ProjectileObj[] s_projectileSlots = new ProjectileObj[ProjectileSlots];
         private static readonly float[] s_projectileDistances = new float[ProjectileSlots];
         private static readonly float[] s_doorDistances = new float[DoorSlots];
+        private static readonly float[] s_doorCenterX = new float[DoorSlots];
+        private static readonly float[] s_doorCenterY = new float[DoorSlots];
+        private static readonly float[] s_terrainMap = new float[MapChannelSize];
+        private static readonly float[] s_enemyMap = new float[MapChannelSize];
 
         public static void Fill(Game game, float[] values)
         {
@@ -60,7 +68,7 @@ namespace RogueCastle
 
             FillEnemies(values, player, room);
             FillProjectiles(values, player, level);
-            FillTerrain(values, player, room);
+            FillMap(values, player, room);
             FillDoors(values, player, room);
         }
 
@@ -105,8 +113,9 @@ namespace RogueCastle
 
             float playerX = player.X;
             float playerY = player.Y;
-            InsertEnemies(room.EnemyList, playerX, playerY);
-            InsertEnemies(room.TempEnemyList, playerX, playerY);
+            Rectangle roomBounds = room.Bounds;
+            InsertEnemies(room.EnemyList, playerX, playerY, roomBounds);
+            InsertEnemies(room.TempEnemyList, playerX, playerY, roomBounds);
 
             for (int slot = 0; slot < EnemySlots; slot++)
             {
@@ -124,7 +133,8 @@ namespace RogueCastle
             }
         }
 
-        private static void InsertEnemies(System.Collections.Generic.List<EnemyObj> enemies, float playerX, float playerY)
+        private static void InsertEnemies(System.Collections.Generic.List<EnemyObj> enemies,
+            float playerX, float playerY, Rectangle roomBounds)
         {
             if (enemies == null)
                 return;
@@ -133,6 +143,9 @@ namespace RogueCastle
             {
                 EnemyObj enemy = enemies[i];
                 if (enemy == null || enemy.IsDisposed || enemy.IsKilled || enemy.Visible == false || enemy.CurrentHealth <= 0)
+                    continue;
+                // RL: ignore enemies knocked outside the room bounds (e.g. by attack knockback).
+                if (roomBounds.Contains((int)enemy.X, (int)enemy.Y) == false)
                     continue;
 
                 float dx = enemy.X - playerX;
@@ -222,50 +235,94 @@ namespace RogueCastle
             }
         }
 
-        private static void FillTerrain(float[] values, PlayerObj player, RoomObj room)
+        // RL: whole-room tile map anchored at the room's top-left corner. Channel 0
+        // is solid terrain, channel 1 is enemy presence. Both channels are stored
+        // contiguously, row-major (top-left to bottom-right), 66 cols x 24 rows.
+        private static void FillMap(float[] values, PlayerObj player, RoomObj room)
         {
-            if (room.TerrainObjList == null)
-                return;
+            Array.Clear(s_terrainMap, 0, MapChannelSize);
+            Array.Clear(s_enemyMap, 0, MapChannelSize);
 
-            int anchorCol = (int)Math.Floor(player.X / TileSize);
-            int anchorRow = (int)Math.Floor(player.Y / TileSize);
-            int halfCols = TerrainCols / 2;
-            int halfRows = TerrainRows / 2;
+            int minTileX = (int)Math.Floor(room.X / TileSize);
+            int minTileY = (int)Math.Floor(room.Y / TileSize);
+            int maxTileX = minTileX + MapCols - 1;
+            int maxTileY = minTileY + MapRows - 1;
 
-            for (int row = 0; row < TerrainRows; row++)
+            if (room.TerrainObjList != null)
             {
-                int tileY = anchorRow + row - halfRows;
-                for (int col = 0; col < TerrainCols; col++)
+                for (int i = 0; i < room.TerrainObjList.Count; i++)
                 {
-                    int tileX = anchorCol + col - halfCols;
-                    Rectangle cell = new Rectangle(
-                        (int)(tileX * TileSize),
-                        (int)(tileY * TileSize),
-                        (int)TileSize,
-                        (int)TileSize);
+                    TerrainObj terrain = room.TerrainObjList[i];
+                    if (terrain == null || terrain.IsDisposed || terrain.IsCollidable == false)
+                        continue;
 
-                    bool solid = false;
-                    for (int i = 0; i < room.TerrainObjList.Count; i++)
+                    Rectangle bounds = terrain.Bounds;
+                    if (bounds.Width <= 0 || bounds.Height <= 0)
+                        continue;
+
+                    int tMinX = Math.Max(minTileX, (int)Math.Floor(bounds.Left / TileSize));
+                    int tMaxX = Math.Min(maxTileX, (int)Math.Floor((bounds.Right - 0.0001f) / TileSize));
+                    int tMinY = Math.Max(minTileY, (int)Math.Floor(bounds.Top / TileSize));
+                    int tMaxY = Math.Min(maxTileY, (int)Math.Floor((bounds.Bottom - 0.0001f) / TileSize));
+                    for (int tileY = tMinY; tileY <= tMaxY; tileY++)
                     {
-                        TerrainObj terrain = room.TerrainObjList[i];
-                        if (terrain == null || terrain.IsDisposed || terrain.IsCollidable == false)
-                            continue;
-                        if (CollisionMath.Intersects(terrain.Bounds, cell))
-                        {
-                            solid = true;
-                            break;
-                        }
+                        int rowOffset = (tileY - minTileY) * MapCols;
+                        for (int tileX = tMinX; tileX <= tMaxX; tileX++)
+                            s_terrainMap[rowOffset + (tileX - minTileX)] = 1f;
                     }
-
-                    values[TerrainOffset + row * TerrainCols + col] = solid ? 1f : 0f;
                 }
+            }
+
+            Rectangle roomBounds = room.Bounds;
+            InsertEnemyMap(room.EnemyList, minTileX, minTileY, maxTileX, maxTileY, roomBounds);
+            InsertEnemyMap(room.TempEnemyList, minTileX, minTileY, maxTileX, maxTileY, roomBounds);
+
+            int terrainBase = MapOffset;
+            int enemyBase = MapOffset + MapChannelSize;
+            for (int i = 0; i < MapChannelSize; i++)
+            {
+                values[terrainBase + i] = s_terrainMap[i];
+                values[enemyBase + i] = s_enemyMap[i];
             }
         }
 
+        private static void InsertEnemyMap(System.Collections.Generic.List<EnemyObj> enemies,
+            int minTileX, int minTileY, int maxTileX, int maxTileY, Rectangle roomBounds)
+        {
+            if (enemies == null)
+                return;
+
+            for (int i = 0; i < enemies.Count; i++)
+            {
+                EnemyObj enemy = enemies[i];
+                if (enemy == null || enemy.IsDisposed || enemy.IsKilled || enemy.Visible == false || enemy.CurrentHealth <= 0)
+                    continue;
+                // RL: ignore enemies knocked outside the room bounds.
+                if (roomBounds.Contains((int)enemy.X, (int)enemy.Y) == false)
+                    continue;
+
+                int tileX = (int)Math.Floor(enemy.X / TileSize);
+                int tileY = (int)Math.Floor(enemy.Y / TileSize);
+                if (tileX < minTileX || tileX > maxTileX || tileY < minTileY || tileY > maxTileY)
+                    continue;
+
+                s_enemyMap[(tileY - minTileY) * MapCols + (tileX - minTileX)] = 1f;
+            }
+        }
+
+        // RL: per side (left, right, top, bottom) features are
+        // [present, normalized_distance, relative_dx, relative_dy].
+        // dx/dy point from the player to the nearest door center on that side,
+        // normalized by room width/height, so the agent knows whether a door is
+        // above, below, left, or right of its current position.
         private static void FillDoors(float[] values, PlayerObj player, RoomObj room)
         {
             for (int side = 0; side < DoorSlots; side++)
+            {
                 s_doorDistances[side] = float.MaxValue;
+                s_doorCenterX[side] = 0f;
+                s_doorCenterY[side] = 0f;
+            }
 
             if (room.DoorList != null)
             {
@@ -286,16 +343,34 @@ namespace RogueCastle
                     float dy = player.Y - centerY;
                     float distance = (float)Math.Sqrt(dx * dx + dy * dy);
                     if (distance < s_doorDistances[side])
+                    {
                         s_doorDistances[side] = distance;
+                        s_doorCenterX[side] = centerX;
+                        s_doorCenterY[side] = centerY;
+                    }
                 }
             }
 
+            float roomWidth = room.Width > 0 ? room.Width : 1f;
+            float roomHeight = room.Height > 0 ? room.Height : 1f;
+            float roomDiagonal = (float)Math.Sqrt(roomWidth * roomWidth + roomHeight * roomHeight);
+
             for (int side = 0; side < DoorSlots; side++)
             {
+                int index = DoorOffset + side * DoorFeatures;
                 if (s_doorDistances[side] == float.MaxValue)
-                    values[DoorOffset + side] = -1f;
-                else
-                    values[DoorOffset + side] = Clamp(s_doorDistances[side] / RoomDistanceScale, 0f, 1f);
+                {
+                    values[index] = 0f;
+                    values[index + 1] = 0f;
+                    values[index + 2] = 0f;
+                    values[index + 3] = 0f;
+                    continue;
+                }
+
+                values[index] = 1f;
+                values[index + 1] = Clamp(s_doorDistances[side] / roomDiagonal, 0f, 1f);
+                values[index + 2] = Clamp((s_doorCenterX[side] - player.X) / roomWidth, -1f, 1f);
+                values[index + 3] = Clamp((s_doorCenterY[side] - player.Y) / roomHeight, -1f, 1f);
             }
         }
 

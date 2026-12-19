@@ -10,7 +10,7 @@ from typing import Any
 
 REWARD_ROWS: tuple[tuple[str, str, int], ...] = (
     ("damage_dealt", "Damage dealt", 0.01),
-    ("damage_taken", "Damage taken", -0.05),
+    ("damage_taken", "Damage taken", -0.5),
     ("gold", "Gold", 0.01),
     ("room", "Room", 5.0),
     ("death", "Death", -10.0),
